@@ -31,3 +31,6 @@ docs/
 
 # Secrets
 .env
+
+# Fichiers systeme macOS
+.DS_Store
