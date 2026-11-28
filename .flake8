@@ -2,3 +2,5 @@
 max-line-length = 88
 extend-ignore = E203
 exclude = .venv,.git,__pycache__,.dvc,inputs,mlruns
+# train.py definit PYTORCH_ENABLE_MPS_FALLBACK avant `import torch` (E402 voulu).
+per-file-ignores = src/models/train.py:E402

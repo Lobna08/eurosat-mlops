@@ -16,6 +16,14 @@ Model Registry ici : l'enregistrement (Staging) est fait par evaluate.py,
 une fois les metriques test connues (entrainer -> evaluer -> enregistrer).
 """
 
+import os
+
+# Doit etre defini AVANT `import torch` : PyTorch lit la variable au chargement du
+# backend MPS. Les operations absentes de MPS retombent alors sur le CPU au lieu de
+# lever NotImplementedError. setdefault : une valeur fournie par l'environnement
+# (ex. PYTORCH_ENABLE_MPS_FALLBACK=0 pour reperer ces operations) reste prioritaire.
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+
 import json
 import platform
 import random
@@ -142,10 +150,21 @@ def plot_history(history, path):
 
 
 def detect_device():
-    """Device reellement disponible a l'execution (CPU sur la machine temporaire)."""
-    if torch.cuda.is_available():
-        return torch.device("cuda"), torch.cuda.get_device_name(0)
-    return torch.device("cpu"), platform.processor() or platform.machine()
+    """Device reellement disponible a l'execution, par ordre de preference.
+
+    mps (GPU Apple, machine de dev) -> cuda (GPU NVIDIA) -> cpu (CI, Docker).
+    Retourne (torch.device, nom lisible) et affiche le choix.
+    """
+    if torch.backends.mps.is_available():
+        device, name = torch.device("mps"), f"Apple {platform.machine()} (MPS)"
+    elif torch.cuda.is_available():
+        device, name = torch.device("cuda"), torch.cuda.get_device_name(0)
+    else:
+        device, name = torch.device("cpu"), platform.processor() or platform.machine()
+    fallback = os.environ.get("PYTORCH_ENABLE_MPS_FALLBACK", "0")
+    suffix = f", PYTORCH_ENABLE_MPS_FALLBACK={fallback}" if device.type == "mps" else ""
+    print(f"[train] device : {device.type} ({name}{suffix})")
+    return device, name
 
 
 def main():
