@@ -85,8 +85,8 @@ stages:
       size: 68927
     - path: metrics/train_history.csv
       hash: md5
-      md5: 58c22f23ac06749766642357119023b0
-      size: 3069
+      md5: 4fb4b51a37af7577d4f70f6593563125
+      size: 3038
     - path: models/resnet50_linear_probe.pt
       hash: md5
       md5: d568c6a506ecbe8a682ab07bb6fa73e2
@@ -131,20 +131,20 @@ stages:
     outs:
     - path: metrics/classification_report.json
       hash: md5
-      md5: 842813aa642a5aba3454b091fd61a082
-      size: 1863
+      md5: 14ae8bac0ec4312e300e786f857e2b37
+      size: 1789
     - path: metrics/confusion_matrix.png
       hash: md5
       md5: 4dde456e2940665040a60a7e9e503585
       size: 83704
     - path: metrics/registry.json
       hash: md5
-      md5: 190835af759e193e442a52e5c858cafd
-      size: 141
+      md5: 1444a81bd7284c616733c2471d47803a
+      size: 136
     - path: metrics/scores.json
       hash: md5
-      md5: 94ca63bd29e79513978d509a9b14c5d9
-      size: 283
+      md5: e102ac32c9f214cdb4e0d19e7675c203
+      size: 273
   export:
     cmd: python src/models/export_onnx.py
     deps:
@@ -159,12 +159,12 @@ stages:
       nfiles: 27000
     - path: metrics/registry.json
       hash: md5
-      md5: 190835af759e193e442a52e5c858cafd
-      size: 141
+      md5: 1444a81bd7284c616733c2471d47803a
+      size: 136
     - path: metrics/scores.json
       hash: md5
-      md5: 94ca63bd29e79513978d509a9b14c5d9
-      size: 283
+      md5: e102ac32c9f214cdb4e0d19e7675c203
+      size: 273
     - path: models/resnet50_linear_probe.pt
       hash: md5
       md5: d568c6a506ecbe8a682ab07bb6fa73e2
@@ -183,8 +183,8 @@ stages:
       size: 1706
     - path: src/models/export_onnx.py
       hash: md5
-      md5: ef4cabfb8c44ef56f282ed0e98b9cb79
-      size: 11360
+      md5: 238e8eba7d6e0f0ba8d50f59caeb757f
+      size: 11062
     params:
       params.yaml:
         export:
@@ -201,8 +201,8 @@ stages:
     outs:
     - path: metrics/export.json
       hash: md5
-      md5: 10742ed96fa13bb7f402aea8f070dba1
-      size: 790
+      md5: fe24eb8526392d6a019695a5f5d2e80e
+      size: 766
     - path: models/fc_weights.npz
       hash: md5
       md5: ea2c1e530c3ae026c86b7f44649ae0db
