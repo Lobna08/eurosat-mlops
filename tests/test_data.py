@@ -56,7 +56,10 @@ def test_linear_probe_only_trains_head():
     assert model(torch.zeros(2, 3, 224, 224)).shape == (2, 10)
 
 
-@pytest.mark.skipif(not (PROCESSED / "test.csv").exists(), reason="dvc repro non lance")
+@pytest.mark.skipif(
+    not (PROCESSED / "test.csv").exists(),
+    reason="Split absent (data/processed) : lancer `dvc pull`",
+)
 def test_generated_splits_have_no_leakage():
     parts = {
         n: set(pd.read_csv(PROCESSED / f"{n}.csv")["path"])

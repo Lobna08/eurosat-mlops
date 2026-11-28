@@ -1,0 +1,57 @@
+# Build de l'image de l'API (backend/Dockerfile), sans push vers un registry.
+# Smoke test : le conteneur demarre et repond. Sans modele (sortie DVC, absente
+# en CI), /health doit renvoyer 503 : c'est le comportement attendu.
+name: Docker Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-build:
+    name: Build & Smoke Test API Image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build API Image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/Dockerfile
+          push: false
+          load: true
+          tags: eurosat-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke Test (no model -> /health 503)
+        run: |
+          docker run -d --name api -p 8000:8000 eurosat-api:ci
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/health || true)
+            [ "$code" != "000" ] && break
+            sleep 1
+          done
+          docker logs api
+          echo "GET /health -> HTTP $code"
+          test "$code" = "503"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/docs)" = "200"
+          test "$(docker exec api id -u)" = "1000"
+
+      - name: Image Size
+        if: always()
+        run: docker image ls eurosat-api:ci

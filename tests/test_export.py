@@ -35,7 +35,9 @@ def test_numpy_preprocess_matches_torchvision_synthetic():
     assert_same_tensor(image)
 
 
-@pytest.mark.skipif(not TEST_CSV.exists(), reason="Lancer dvc repro d'abord")
+@pytest.mark.skipif(
+    not TEST_CSV.exists(), reason="Donnees absentes (data/) : lancer `dvc pull`"
+)
 def test_numpy_preprocess_matches_torchvision_on_test_images():
     """Memes octets JPEG decodes comme dans l'API (load_image)."""
     paths = pd.read_csv(TEST_CSV)["path"].iloc[::400]
@@ -50,7 +52,8 @@ def test_backend_does_not_import_torch():
 
 
 @pytest.mark.skipif(
-    not (MODEL_DIR / "resnet50.onnx").exists(), reason="Lancer dvc repro export"
+    not (MODEL_DIR / "resnet50.onnx").exists(),
+    reason="Modele ONNX absent (models/) : lancer `dvc pull`",
 )
 def test_onnx_features_reproduce_logits():
     """logits = W . GAP(features) + b : la CAM utilise bien la tete du modele."""
