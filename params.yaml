@@ -1,3 +1,5 @@
+# Graine globale : split (prepare), initialisation de la tete, ordre des batchs,
+# augmentation, sous-echantillon INT8. Loggee dans chaque run MLflow.
 seed: 42
 
 prepare:
@@ -6,35 +8,55 @@ prepare:
   val_size: 0.15
   test_size: 0.15
   # Nombre d'images par classe tirees DANS chaque partition ; null = partition complete.
-  # Partitions completes : extraction mesuree a 6.2 img/s sur ce CPU, soit ~51 min
-  # pour les 18 899 images train (seuil fixe : 60 min).
   subset_per_class:
     train: null
     val: null
     test: null
 
+# Configurations comparees (matrix DVC) : 2 architectures x 2 strategies.
+grid:
+  arch: [resnet50, vit_b_16]
+  # linear_probe : backbone gele, tete seule.
+  # partial : dernier quart + tete (ResNet50 : layer4 + fc ; ViT : blocs 10-12 + ln + tete).
+  strategy: [linear_probe, partial]
+
+# Protocole commun aux 4 configurations.
 train:
-  model: resnet50
-  # linear_probe = backbone ImageNet gele, seule la couche fc (2048 -> 10) est entrainee.
-  strategy: linear_probe
   img_size: 224
   batch_size: 32
-  epochs: 30
-  lr: 0.001
-  weight_decay: 0.0001
+  # Meme budget pour tous : max_epochs commun + early stopping de meme patience
+  # sur le F1 macro de validation.
+  max_epochs: 15
+  patience: 3
+  optimizer: adamw
+  lr_head: 1.0e-3
+  # Utilise seulement en degel partiel (backbone degele).
+  lr_backbone: 1.0e-5
+  weight_decay: 1.0e-4
+  # d4 : flips horizontal/vertical + rotations de 90 deg (train seulement).
+  augmentation: d4
+  num_workers: 4
+  # Batchs exclus du debit "stabilise" de chaque epoch (compilation des kernels MPS).
+  warmup_batches: 20
 
 mlflow:
   tracking_uri: sqlite:///mlflow.db
   experiment: EuroSAT-Classification
-  registered_model: EuroSAT-ResNet50
+  # Un seul modele enregistre, une version par configuration (Staging).
+  registered_model: EuroSAT-Classifier
+
 export:
   opset: 18
-  # Equivalence PyTorch / ONNX FP32 : logits en absolu, features (layer4, valeurs
-  # jusqu'a ~25) en relatif a leur max. Le stage echoue au-dela.
+  # Equivalence PyTorch / ONNX FP32 : logits en absolu, sortie auxiliaire
+  # (features ResNet ou attentions ViT) en relatif a son max. Le stage echoue au-dela.
   atol_logits: 1.0e-4
-  rtol_features: 1.0e-4
+  rtol_aux: 1.0e-4
   n_check: 100
   latency_runs: 50
   eval_batch_size: 8
-  # INT8 evalue sur un sous-ensemble stratifie du test (seed globale) : ~1 s/image
-  int8_eval_subset: 500
+  # Images du test pour comparer INT8 et FP32 ; null = test complet.
+  int8_eval_subset: null
+  # Regle INT8 : retenu seulement si perte de F1 macro < 1 point ET gain de
+  # latence relatif >= 10 % (seuil du "gain net", a valider).
+  int8_max_f1_drop: 0.01
+  int8_min_latency_gain: 0.10

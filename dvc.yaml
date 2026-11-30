@@ -16,8 +16,12 @@ stages:
       - data/processed/test.csv
       - data/processed/split_report.json
 
+  # 4 configurations (params.yaml : grid) -> stages train@<arch>-<strategy>, etc.
   train:
-    cmd: python src/models/train.py
+    matrix:
+      arch: ${grid.arch}
+      strategy: ${grid.strategy}
+    cmd: python src/models/train.py --arch ${item.arch} --strategy ${item.strategy}
     deps:
       - src/models/train.py
       - src/models/architecture.py
@@ -27,73 +31,103 @@ stages:
       - data/processed/split_report.json
     params:
       - seed
-      - train.model
-      - train.strategy
-      - train.img_size
-      - train.batch_size
-      - train.epochs
-      - train.lr
-      - train.weight_decay
+      - train
       - mlflow.tracking_uri
       - mlflow.experiment
     outs:
-      - models/resnet50_linear_probe.pt
-      - models/run_info.json
+      - models/${item.arch}_${item.strategy}/model.pt
+      - models/${item.arch}_${item.strategy}/run_info.json
     plots:
-      - metrics/train_history.csv:
+      - metrics/${item.arch}_${item.strategy}/train_history.csv:
           cache: false
           x: epoch
           y: val_f1_macro
-      - metrics/learning_curves.png:
+      - metrics/${item.arch}_${item.strategy}/learning_curves.png:
           cache: false
 
   evaluate:
-    cmd: python src/models/evaluate.py
+    matrix:
+      arch: ${grid.arch}
+      strategy: ${grid.strategy}
+    cmd: python src/models/evaluate.py --arch ${item.arch} --strategy ${item.strategy}
     deps:
       - src/models/evaluate.py
       - src/models/architecture.py
       - src/data/dataset.py
-      - models/resnet50_linear_probe.pt
-      - models/run_info.json
+      - models/${item.arch}_${item.strategy}/model.pt
+      - models/${item.arch}_${item.strategy}/run_info.json
       - data/processed/test.csv
     params:
       - train.img_size
       - train.batch_size
+      - train.num_workers
       - mlflow.tracking_uri
       - mlflow.registered_model
     metrics:
-      - metrics/scores.json:
+      - metrics/${item.arch}_${item.strategy}/scores.json:
           cache: false
-      - metrics/registry.json:
+      - metrics/${item.arch}_${item.strategy}/registry.json:
           cache: false
     outs:
-      - metrics/classification_report.json:
+      - metrics/${item.arch}_${item.strategy}/classification_report.json:
           cache: false
-      - metrics/confusion_matrix.png:
+      - metrics/${item.arch}_${item.strategy}/confusion_matrix.json:
+          cache: false
+      - metrics/${item.arch}_${item.strategy}/confusion_matrix.png:
+          cache: false
+      - metrics/${item.arch}_${item.strategy}/test_predictions.csv:
           cache: false
 
   export:
-    cmd: python src/models/export_onnx.py
+    matrix:
+      arch: ${grid.arch}
+      strategy: ${grid.strategy}
+    cmd: python src/models/export_onnx.py --arch ${item.arch} --strategy ${item.strategy}
     deps:
       - src/models/export_onnx.py
       - src/models/architecture.py
+      - src/utils/attention_rollout.py
       - src/data/dataset.py
-      - models/resnet50_linear_probe.pt
-      - models/run_info.json
+      - models/${item.arch}_${item.strategy}/model.pt
+      - models/${item.arch}_${item.strategy}/run_info.json
       - data/processed/test.csv
       - data/raw
-      - metrics/scores.json
-      - metrics/registry.json
+      - metrics/${item.arch}_${item.strategy}/scores.json
+      - metrics/${item.arch}_${item.strategy}/registry.json
     params:
       - seed
       - train.img_size
       - export
       - mlflow.tracking_uri
     outs:
-      - models/resnet50.onnx
-      - models/resnet50_int8.onnx
-      - models/fc_weights.npz
-      - models/model_metadata.json
+      - models/${item.arch}_${item.strategy}/onnx
     metrics:
-      - metrics/export.json:
+      - metrics/${item.arch}_${item.strategy}/export.json:
+          cache: false
+
+  compare:
+    cmd: python src/models/compare.py
+    deps:
+      - src/models/compare.py
+      - models/resnet50_linear_probe/run_info.json
+      - models/resnet50_partial/run_info.json
+      - models/vit_b_16_linear_probe/run_info.json
+      - models/vit_b_16_partial/run_info.json
+      - metrics/resnet50_linear_probe/test_predictions.csv
+      - metrics/resnet50_partial/test_predictions.csv
+      - metrics/vit_b_16_linear_probe/test_predictions.csv
+      - metrics/vit_b_16_partial/test_predictions.csv
+      - metrics/resnet50_linear_probe/export.json
+      - metrics/resnet50_partial/export.json
+      - metrics/vit_b_16_linear_probe/export.json
+      - metrics/vit_b_16_partial/export.json
+    params:
+      - grid
+      - mlflow.tracking_uri
+      - mlflow.experiment
+    metrics:
+      - metrics/comparison.json:
+          cache: false
+    outs:
+      - metrics/test_predictions_all.csv:
           cache: false

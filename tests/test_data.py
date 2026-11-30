@@ -1,12 +1,18 @@
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 import torch
 from PIL import Image
+from torchvision import transforms
 
-from src.data.dataset import build_transforms, check_no_duplicates, stratified_split
-from src.models.architecture import build_resnet50, count_parameters
+from src.data.dataset import (
+    build_augmentation,
+    build_transforms,
+    check_no_duplicates,
+    stratified_split,
+)
 
 PROCESSED = Path("data/processed")
 
@@ -49,11 +55,36 @@ def test_transforms_output_shape():
     assert tensor.shape == (3, 224, 224)
 
 
-def test_linear_probe_only_trains_head():
-    model = build_resnet50(10, freeze_backbone=True, pretrained=False)
-    _, trainable = count_parameters(model)
-    assert trainable == 2048 * 10 + 10
-    assert model(torch.zeros(2, 3, 224, 224)).shape == (2, 10)
+def test_train_transforms_output_shape():
+    image = Image.new("RGB", (64, 64))
+    tensor = build_transforms(224, train=True, augmentation="d4")(image)
+    assert tensor.shape == (3, 224, 224)
+
+
+def test_d4_augmentation_only_permutes_pixels():
+    """Flips + rotations de 90 deg : aucun pixel invente, aucune couleur modifiee."""
+    rng = np.random.default_rng(0)
+    pixels = rng.integers(0, 256, (64, 64, 3), dtype=np.uint8)
+    augment = transforms.Compose(build_augmentation("d4"))
+    torch.manual_seed(0)
+    for _ in range(20):
+        out = np.asarray(augment(Image.fromarray(pixels)))
+        assert out.shape == pixels.shape
+        assert np.array_equal(np.sort(out, axis=None), np.sort(pixels, axis=None))
+
+
+def test_d4_augmentation_reaches_the_8_transforms():
+    rng = np.random.default_rng(1)
+    pixels = rng.integers(0, 256, (8, 8, 3), dtype=np.uint8)
+    augment = transforms.Compose(build_augmentation("d4"))
+    torch.manual_seed(0)
+    seen = {np.asarray(augment(Image.fromarray(pixels))).tobytes() for _ in range(400)}
+    assert len(seen) == 8
+
+
+def test_unknown_augmentation_is_rejected():
+    with pytest.raises(ValueError):
+        build_augmentation("mixup")
 
 
 @pytest.mark.skipif(
