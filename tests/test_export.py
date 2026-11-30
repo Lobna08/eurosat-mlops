@@ -51,18 +51,19 @@ def test_backend_does_not_import_torch():
     assert result.returncode == 0
 
 
+RESNET_ONNX = sorted(MODEL_DIR.glob("resnet50_*/onnx/model.onnx"))
+
+
 @pytest.mark.skipif(
-    not (MODEL_DIR / "resnet50.onnx").exists(),
-    reason="Modele ONNX absent (models/) : lancer `dvc pull`",
+    not RESNET_ONNX, reason="Modele ONNX ResNet50 absent (models/) : lancer `dvc pull`"
 )
-def test_onnx_features_reproduce_logits():
+@pytest.mark.parametrize("onnx_path", RESNET_ONNX, ids=lambda p: p.parent.parent.name)
+def test_onnx_features_reproduce_logits(onnx_path):
     """logits = W . GAP(features) + b : la CAM utilise bien la tete du modele."""
     import onnxruntime as ort
 
-    session = ort.InferenceSession(
-        str(MODEL_DIR / "resnet50.onnx"), providers=["CPUExecutionProvider"]
-    )
-    fc = np.load(MODEL_DIR / "fc_weights.npz")
+    session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+    fc = np.load(onnx_path.parent / "fc_weights.npz")
     x = np.random.default_rng(0).standard_normal((2, 3, 224, 224), dtype=np.float32)
     logits, features = session.run(["logits", "features"], {"image": x})
     assert features.shape == (2, 2048, 7, 7)
