@@ -17,7 +17,7 @@ from app.main import MAX_UPLOAD_BYTES, app, settings
 
 MODEL_MISSING = not all(path.exists() for path in settings().values())
 needs_model = pytest.mark.skipif(
-    MODEL_MISSING, reason="Modele ONNX absent : lancer `dvc repro export`"
+    MODEL_MISSING, reason="Modele ONNX absent (models/) : lancer `dvc pull`"
 )
 
 

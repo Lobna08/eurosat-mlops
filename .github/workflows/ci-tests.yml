@@ -1,0 +1,78 @@
+# CI : qualite du code puis tests (convention TP5 : jobs lint -> test, needs).
+# Python 3.11 uniquement : pyproject.toml impose python >=3.11,<3.12, la matrice
+# 3.11/3.12 du TP5 n'est donc pas applicable.
+# Pas d'acces au remote DVC en CI : les tests qui exigent data/processed ou
+# models/*.onnx sont ignores (pytest.mark.skipif avec raison explicite).
+name: CI Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Code Quality & Formatting
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Poetry
+        run: pipx install "poetry>=2,<3"
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: poetry
+
+      - name: Install Dependencies (poetry.lock)
+        run: poetry install --no-interaction
+
+      - name: Check Formatting with Black
+        run: poetry run black --check src tests backend
+
+      - name: Check Import Order with isort
+        run: poetry run isort --check-only src tests backend
+
+      - name: Check Code Style with Flake8
+        run: poetry run flake8 src tests backend
+
+  test:
+    name: Pytest (Python 3.11)
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Poetry
+        run: pipx install "poetry>=2,<3"
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: poetry
+
+      - name: Install Dependencies (poetry.lock)
+        run: poetry install --no-interaction
+
+      - name: Check torch build (CPU)
+        run: poetry run python -c "import torch; print(torch.__version__); assert '+cpu' in torch.__version__"
+
+      - name: Pytest - pipeline ML (tests/)
+        run: poetry run pytest tests/ -v -rs
+
+      - name: Pytest - API (backend/tests/)
+        working-directory: backend
+        run: poetry run pytest tests/ -v -rs
