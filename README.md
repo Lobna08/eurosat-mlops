@@ -54,9 +54,46 @@ Ordre des stages, par configuration :
 - `evaluate@...` : métriques sur le test isolé, prédictions par image, matrice de confusion, puis nouvelle version
   du modèle `EuroSAT-Classifier` en **Staging** ;
 - `export@...` : ONNX FP32 + INT8 dynamique, équivalence avec PyTorch, F1 test et latence CPU ; INT8 retenu
-  seulement si perte de F1 macro < 1 point et gain de latence ≥ 10 % ;
+  seulement si perte de F1 macro < 1 point et gain de latence ≥ 10 % (sinon FP32) ;
 - `compare` : tableau des 4 configurations, sélection du meilleur modèle **sur la validation**, prédictions test
   consolidées, tests de McNemar entre configurations (`metrics/comparison.json`).
+
+### Export ONNX : critère d'équivalence et quantification
+
+Le stage `export` échoue si le modèle ONNX FP32 n'est pas équivalent au modèle PyTorch (CPU), vérifié sur **tout le
+test** (4 050 images, mêmes tenseurs d'entrée) :
+- logits, élément par élément, au sens de `np.allclose` (référence PyTorch) :
+  `|onnx − torch| ≤ atol + rtol·|torch|`, avec `atol = rtol = 1e-4` ;
+- 100 % d'accord de classe prédite, et F1 macro ONNX = F1 macro PyTorch ;
+- sortie XAI (features ResNet / attentions ViT) à `1e-4` près, relativement à son maximum.
+
+Ce critère remplace (02/12) une tolérance **absolue seule** (`max |Δlogit| ≤ 1e-4`) vérifiée sur 100 images, qui
+faisait échouer `export@vit_b_16-partial`. Une tolérance absolue ignore l'échelle des logits (jusqu'à ~36 en valeur
+absolue ici) alors que l'erreur d'arrondi float32 (ordre des opérations différent entre PyTorch et ONNX Runtime) est
+proportionnelle à cette échelle. Mesuré sur tout le test : l'écart absolu maximal atteint 1,4-1,5e-4 pour 3
+configurations sur 4 (ResNet50 partiel, ViT-B/16 linear probe et partiel), sans **aucune** prédiction différente ;
+le rapport `|Δ| / (atol + rtol·|ref|)` reste ≤ 0,81. `atol + rtol·|ref|` est la forme standard (`np.allclose`,
+`torch.testing.assert_close`) ; les conditions sur les classes et le F1 garantissent ce qui compte pour l'API.
+L'accord avec les prédictions du stage `evaluate` (PyTorch sur MPS) est rapporté à titre informatif.
+
+Quantification **dynamique** INT8 (ONNX Runtime, pas de quantification statique) :
+- `model_int8.onnx` : tous les opérateurs supportés (pour ResNet50, les convolutions deviennent des `ConvInteger`) ;
+- `model_int8_matmul.onnx` (ResNet50 seulement) : `op_types_to_quantize=["MatMul", "Gemm"]`, convolutions en FP32.
+
+Chaque variante passe la même règle ; le format retenu (`retained_format` dans `export.json`) est la variante
+acceptée la plus rapide, ou FP32 si aucune ne l'est.
+
+### Benchmark des temps d'entraînement
+
+`src/models/benchmark_training.py` re-mesure les temps/epoch avec la même boucle que `train.py` (1 à 3 epochs,
+débit stabilisé hors warm-up, epoch 1 rapportée à part), **sans réentraîner** : rien n'est écrit dans `models/`, ni
+dans MLflow. Il refuse de tourner sur batterie (source d'alimentation lue avec `pmset`).
+
+```bash
+poetry run python src/models/benchmark_training.py --configs vit_b_16_linear_probe vit_b_16_partial --epochs 2
+```
+
+Résultats : `metrics/benchmark_training/<config>.json`.
 
 La promotion en **Production** n'est pas automatique : c'est une décision humaine, après lecture de
 `metrics/comparison.json`.
@@ -120,6 +157,7 @@ src/models/architecture.py     ResNet50 / ViT-B/16, gel et dégel partiel, group
 src/models/train.py            entraînement + early stopping + tracking MLflow
 src/models/evaluate.py         métriques sur le test isolé + version du Registry (Staging)
 src/models/export_onnx.py      ONNX FP32 / INT8, équivalence, latence CPU, règle INT8
+src/models/benchmark_training.py  re-mesure des temps/epoch (hors DVC, sans réentraîner)
 src/models/compare.py          comparaison des 4 configurations, sélection (validation), McNemar
 src/models/promote.py          promotion manuelle en Production (hors pipeline)
 src/utils/gradcam.py           Grad-CAM (ResNet50) et sa forme fermée CAM servie par l'API

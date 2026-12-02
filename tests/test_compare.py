@@ -1,9 +1,15 @@
 """Tests de la comparaison : McNemar exact, selection sur la validation, regle INT8."""
 
 import pytest
+import torch
 
 from src.models.compare import mcnemar_exact, select_best
-from src.models.export_onnx import eval_indices, int8_decision
+from src.models.export_onnx import (
+    check_equivalence,
+    eval_indices,
+    int8_decision,
+    int8_variants,
+)
 
 
 def test_mcnemar_exact_known_value():
@@ -66,3 +72,50 @@ def test_eval_indices_full_test_by_default():
     assert list(eval_indices(labels, None, 42)) == list(range(20))
     sub = eval_indices(labels, 10, 42)
     assert len(sub) == 10 and sorted(sub) == list(sub)
+
+
+class _FakeSession:
+    """Session ONNX factice : renvoie les sorties PyTorch decalees de `delta`."""
+
+    def __init__(self, wrapper, delta):
+        self.wrapper, self.delta = wrapper, delta
+
+    def run(self, _, feeds):
+        logits, aux = self.wrapper(torch.from_numpy(feeds["image"]))
+        return logits.numpy() + self.delta, aux.numpy()
+
+
+def _equivalence_setup(scale):
+    torch.manual_seed(0)
+    images = torch.randn(12, 4)
+    labels = torch.arange(12) % 3
+
+    def wrapper(x):
+        return (x[:, :3].abs() + 1) * scale, x
+
+    return wrapper, [(images[:6], labels[:6]), (images[6:], labels[6:])]
+
+
+def test_equivalence_relative_tolerance_on_large_logits():
+    # Logits ~1e3 : un ecart de 5e-3 depasse atol=1e-4 seul mais pas atol + rtol*|ref|
+    wrapper, loader = _equivalence_setup(scale=1e3)
+    shifted = _FakeSession(wrapper, delta=5e-3)
+    result, y_true, pred = check_equivalence(wrapper, shifted, loader, 1e-4, 1e-4, 1e-4)
+    assert result["equiv_same_class_rate"] == 1.0 and len(pred) == len(y_true) == 12
+    assert result["equiv_f1_macro_onnx"] == result["equiv_f1_macro_torch_cpu"]
+
+
+def test_equivalence_fails_outside_allclose():
+    wrapper, loader = _equivalence_setup(scale=1.0)
+    with pytest.raises(ValueError, match="atol"):
+        check_equivalence(
+            wrapper, _FakeSession(wrapper, 1e-2), loader, 1e-4, 1e-4, 1e-4
+        )
+
+
+def test_int8_variants_resnet_matmul_only():
+    assert int8_variants("resnet50") == {
+        "int8": None,
+        "int8_matmul": ["MatMul", "Gemm"],
+    }
+    assert int8_variants("vit_b_16") == {"int8": None}

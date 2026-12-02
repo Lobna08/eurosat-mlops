@@ -136,7 +136,7 @@ def main():
         print(
             f"[compare] {r['config']:<22} val_f1={r['best_val_f1_macro']:.4f} "
             f"test_f1={r['test_f1_macro']:.4f} best/stop={r['best_epoch']}/"
-            f"{r['stopped_epoch']} int8={'oui' if r['onnx_int8_accepted'] else 'non'}"
+            f"{r['stopped_epoch']} format={r['onnx_retained_format']}"
         )
     for m in mcnemar:
         print(

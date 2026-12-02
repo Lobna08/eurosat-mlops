@@ -47,16 +47,18 @@ mlflow:
 
 export:
   opset: 18
-  # Equivalence PyTorch / ONNX FP32 : logits en absolu, sortie auxiliaire
-  # (features ResNet ou attentions ViT) en relatif a son max. Le stage echoue au-dela.
+  # Equivalence PyTorch / ONNX FP32 sur tout le test (le stage echoue sinon) :
+  # logits style np.allclose, |onnx - torch| <= atol + rtol * |torch| ;
+  # 100 % d'accord de classe ; F1 macro ONNX == F1 macro PyTorch ;
+  # sortie auxiliaire (features ResNet / attentions ViT) relative a son max.
   atol_logits: 1.0e-4
+  rtol_logits: 1.0e-4
   rtol_aux: 1.0e-4
-  n_check: 100
   latency_runs: 50
   eval_batch_size: 8
   # Images du test pour comparer INT8 et FP32 ; null = test complet.
   int8_eval_subset: null
-  # Regle INT8 : retenu seulement si perte de F1 macro < 1 point ET gain de
-  # latence relatif >= 10 % (seuil du "gain net", a valider).
+  # Regle INT8 (chaque variante) : retenue seulement si perte de F1 macro < 1 point
+  # ET gain de latence relatif >= 10 % (decision du 02/12). Sinon FP32.
   int8_max_f1_drop: 0.01
   int8_min_latency_gain: 0.10
