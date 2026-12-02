@@ -1,0 +1,35 @@
+{
+  "config": "vit_b_16_partial",
+  "date": "2026-12-02T13:25:10",
+  "power_source": "AC Power",
+  "device": "mps",
+  "device_name": "Apple arm64 (MPS)",
+  "machine": "macOS-26.6-arm64-arm-64bit",
+  "torch_version": "2.15.0",
+  "batch_size": 32,
+  "num_workers": 4,
+  "warmup_batches": 20,
+  "augmentation": "d4",
+  "epochs": [
+    {
+      "epoch": 1,
+      "train_s": 490.2531211659998,
+      "train_img_per_s_steady": 39.049731847347964,
+      "val_s": 77.3707562919999,
+      "epoch_s": 567.6238774579997,
+      "peak_memory_gb": 2.589884416
+    },
+    {
+      "epoch": 2,
+      "train_s": 507.8786654589994,
+      "train_img_per_s_steady": 37.22828356583561,
+      "val_s": 72.81285066599958,
+      "epoch_s": 580.691516124999,
+      "peak_memory_gb": 3.66362624
+    }
+  ],
+  "epoch1_s_raw": 567.6238774579997,
+  "mean_epoch_s_excl_epoch1": 580.691516124999,
+  "train_img_per_s_steady_excl_epoch1": 37.22828356583561,
+  "peak_memory_gb": 3.66362624
+}
