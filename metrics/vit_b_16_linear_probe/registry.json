@@ -1,0 +1,7 @@
+{
+  "registered_model": "EuroSAT-Classifier",
+  "model_version": 3,
+  "stage": "Staging",
+  "run_id": "94c60420c8fe4a5280637f31c20fd61b",
+  "config": "vit_b_16_linear_probe"
+}

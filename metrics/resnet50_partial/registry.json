@@ -1,0 +1,7 @@
+{
+  "registered_model": "EuroSAT-Classifier",
+  "model_version": 2,
+  "stage": "Staging",
+  "run_id": "873cf1e92ea7495da2fa39d375a0a9dd",
+  "config": "resnet50_partial"
+}

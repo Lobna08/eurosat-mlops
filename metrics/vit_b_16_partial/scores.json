@@ -1,0 +1,11 @@
+{
+  "test_accuracy": 0.9783,
+  "test_f1_macro": 0.9776,
+  "test_f1_weighted": 0.9783,
+  "test_precision_macro": 0.978,
+  "test_recall_macro": 0.9773,
+  "latency_ms_cpu_torch_b1": 39.3517,
+  "model_size_mb": 343.274,
+  "params_total": 85806346.0,
+  "test_samples": 4050.0
+}

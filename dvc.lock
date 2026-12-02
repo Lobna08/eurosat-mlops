@@ -10,8 +10,8 @@ stages:
       nfiles: 27000
     - path: src/data/dataset.py
       hash: md5
-      md5: 3100f37fcf58b3c57c604e60fe13efb7
-      size: 4951
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
     params:
       params.yaml:
         prepare.raw_dir: data/raw/EuroSAT_RGB
@@ -25,197 +25,850 @@ stages:
     outs:
     - path: data/processed/split_report.json
       hash: md5
-      md5: 352c61856508e9b3d4a66052001c9168
-      size: 510
+      md5: 67ace56a13ce58cddb8b76cd4b7dbb37
+      size: 478
     - path: data/processed/test.csv
       hash: md5
-      md5: f5a59839402a5a439c101d52ecfdd05e
-      size: 262714
+      md5: 4bcc1caf22f9f78f0198288747f12d50
+      size: 258663
     - path: data/processed/train.csv
       hash: md5
-      md5: 1be37ba1322317f0658c9ae545bb247a
-      size: 1225956
+      md5: 80e28d312b0f59f0953c5fd1c9bf7f27
+      size: 1207056
     - path: data/processed/val.csv
       hash: md5
-      md5: 4aa16acb61b0c7b623e4496d9a9c9e5a
-      size: 262826
-  train:
-    cmd: python src/models/train.py
+      md5: 768338577ae3037a92b2ae73417651a6
+      size: 258774
+  train@resnet50-linear_probe:
+    cmd: python src/models/train.py --arch resnet50 --strategy linear_probe
     deps:
     - path: data/processed/split_report.json
       hash: md5
-      md5: 352c61856508e9b3d4a66052001c9168
-      size: 510
+      md5: 67ace56a13ce58cddb8b76cd4b7dbb37
+      size: 478
     - path: data/processed/train.csv
       hash: md5
-      md5: 1be37ba1322317f0658c9ae545bb247a
-      size: 1225956
+      md5: 80e28d312b0f59f0953c5fd1c9bf7f27
+      size: 1207056
     - path: data/processed/val.csv
       hash: md5
-      md5: 4aa16acb61b0c7b623e4496d9a9c9e5a
-      size: 262826
+      md5: 768338577ae3037a92b2ae73417651a6
+      size: 258774
     - path: src/data/dataset.py
       hash: md5
-      md5: 3100f37fcf58b3c57c604e60fe13efb7
-      size: 4951
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
     - path: src/models/architecture.py
       hash: md5
-      md5: 0c5f2a634bc883a5cece81ae47d03573
-      size: 1706
+      md5: dab8c5df93051c1d808191b3a17663d1
+      size: 4348
     - path: src/models/train.py
       hash: md5
-      md5: 442fceda458cd72a38ba6def41716459
-      size: 8363
+      md5: b21864abf31190290be096e2c67689a3
+      size: 14870
     params:
       params.yaml:
         mlflow.experiment: EuroSAT-Classification
         mlflow.tracking_uri: sqlite:///mlflow.db
         seed: 42
-        train.batch_size: 32
-        train.epochs: 30
-        train.img_size: 224
-        train.lr: 0.001
-        train.model: resnet50
-        train.strategy: linear_probe
-        train.weight_decay: 0.0001
+        train:
+          img_size: 224
+          batch_size: 32
+          max_epochs: 15
+          patience: 3
+          optimizer: adamw
+          lr_head: 0.001
+          lr_backbone: 1e-05
+          weight_decay: 0.0001
+          augmentation: d4
+          num_workers: 4
+          warmup_batches: 20
     outs:
-    - path: metrics/learning_curves.png
+    - path: metrics/resnet50_linear_probe/learning_curves.png
       hash: md5
-      md5: cd516294d02ecd72dbbddcfaebbea694
-      size: 68927
-    - path: metrics/train_history.csv
+      md5: 69c38f0a6b6e3e381147e9376aa4d2fc
+      size: 58227
+    - path: metrics/resnet50_linear_probe/train_history.csv
       hash: md5
-      md5: 4fb4b51a37af7577d4f70f6593563125
-      size: 3038
-    - path: models/resnet50_linear_probe.pt
+      md5: 67de5823f2324b1df85ad02351eab1c8
+      size: 2516
+    - path: models/resnet50_linear_probe/model.pt
       hash: md5
-      md5: d568c6a506ecbe8a682ab07bb6fa73e2
-      size: 94432147
-    - path: models/run_info.json
+      md5: 52d5ba664bcbe99762dba8252421eda8
+      size: 94409907
+    - path: models/resnet50_linear_probe/run_info.json
       hash: md5
-      md5: 818a41cc0c497be682cef919e45da490
-      size: 280
-  evaluate:
-    cmd: python src/models/evaluate.py
+      md5: f836dce8ebcc1cb6b124f9ab40e0f14b
+      size: 382
+  train@resnet50-partial:
+    cmd: python src/models/train.py --arch resnet50 --strategy partial
+    deps:
+    - path: data/processed/split_report.json
+      hash: md5
+      md5: 67ace56a13ce58cddb8b76cd4b7dbb37
+      size: 478
+    - path: data/processed/train.csv
+      hash: md5
+      md5: 80e28d312b0f59f0953c5fd1c9bf7f27
+      size: 1207056
+    - path: data/processed/val.csv
+      hash: md5
+      md5: 768338577ae3037a92b2ae73417651a6
+      size: 258774
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
+    - path: src/models/architecture.py
+      hash: md5
+      md5: dab8c5df93051c1d808191b3a17663d1
+      size: 4348
+    - path: src/models/train.py
+      hash: md5
+      md5: b21864abf31190290be096e2c67689a3
+      size: 14870
+    params:
+      params.yaml:
+        mlflow.experiment: EuroSAT-Classification
+        mlflow.tracking_uri: sqlite:///mlflow.db
+        seed: 42
+        train:
+          img_size: 224
+          batch_size: 32
+          max_epochs: 15
+          patience: 3
+          optimizer: adamw
+          lr_head: 0.001
+          lr_backbone: 1e-05
+          weight_decay: 0.0001
+          augmentation: d4
+          num_workers: 4
+          warmup_batches: 20
+    outs:
+    - path: metrics/resnet50_partial/learning_curves.png
+      hash: md5
+      md5: c69640e3d2eab098ef606255817cec5a
+      size: 53142
+    - path: metrics/resnet50_partial/train_history.csv
+      hash: md5
+      md5: 8aae33c3733e9c296063cdaceb661f79
+      size: 1960
+    - path: models/resnet50_partial/model.pt
+      hash: md5
+      md5: ccddc39b67d863ab817eb518fc5d7747
+      size: 94409907
+    - path: models/resnet50_partial/run_info.json
+      hash: md5
+      md5: 60bd4b271bc750e24c027852741ef95e
+      size: 376
+  train@vit_b_16-linear_probe:
+    cmd: python src/models/train.py --arch vit_b_16 --strategy linear_probe
+    deps:
+    - path: data/processed/split_report.json
+      hash: md5
+      md5: 67ace56a13ce58cddb8b76cd4b7dbb37
+      size: 478
+    - path: data/processed/train.csv
+      hash: md5
+      md5: 80e28d312b0f59f0953c5fd1c9bf7f27
+      size: 1207056
+    - path: data/processed/val.csv
+      hash: md5
+      md5: 768338577ae3037a92b2ae73417651a6
+      size: 258774
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
+    - path: src/models/architecture.py
+      hash: md5
+      md5: dab8c5df93051c1d808191b3a17663d1
+      size: 4348
+    - path: src/models/train.py
+      hash: md5
+      md5: b21864abf31190290be096e2c67689a3
+      size: 14870
+    params:
+      params.yaml:
+        mlflow.experiment: EuroSAT-Classification
+        mlflow.tracking_uri: sqlite:///mlflow.db
+        seed: 42
+        train:
+          img_size: 224
+          batch_size: 32
+          max_epochs: 15
+          patience: 3
+          optimizer: adamw
+          lr_head: 0.001
+          lr_backbone: 1e-05
+          weight_decay: 0.0001
+          augmentation: d4
+          num_workers: 4
+          warmup_batches: 20
+    outs:
+    - path: metrics/vit_b_16_linear_probe/learning_curves.png
+      hash: md5
+      md5: 9c6ed36a29097c2577b7c4de82ee192f
+      size: 56464
+    - path: metrics/vit_b_16_linear_probe/train_history.csv
+      hash: md5
+      md5: ff63ede20891ae3e4dac2d8832380f56
+      size: 2321
+    - path: models/vit_b_16_linear_probe/model.pt
+      hash: md5
+      md5: 929d3fed771f7f7e5573246798b6f8ba
+      size: 343274003
+    - path: models/vit_b_16_linear_probe/run_info.json
+      hash: md5
+      md5: 846dd5acdcf63295d160bc64467ea665
+      size: 381
+  train@vit_b_16-partial:
+    cmd: python src/models/train.py --arch vit_b_16 --strategy partial
+    deps:
+    - path: data/processed/split_report.json
+      hash: md5
+      md5: 67ace56a13ce58cddb8b76cd4b7dbb37
+      size: 478
+    - path: data/processed/train.csv
+      hash: md5
+      md5: 80e28d312b0f59f0953c5fd1c9bf7f27
+      size: 1207056
+    - path: data/processed/val.csv
+      hash: md5
+      md5: 768338577ae3037a92b2ae73417651a6
+      size: 258774
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
+    - path: src/models/architecture.py
+      hash: md5
+      md5: dab8c5df93051c1d808191b3a17663d1
+      size: 4348
+    - path: src/models/train.py
+      hash: md5
+      md5: b21864abf31190290be096e2c67689a3
+      size: 14870
+    params:
+      params.yaml:
+        mlflow.experiment: EuroSAT-Classification
+        mlflow.tracking_uri: sqlite:///mlflow.db
+        seed: 42
+        train:
+          img_size: 224
+          batch_size: 32
+          max_epochs: 15
+          patience: 3
+          optimizer: adamw
+          lr_head: 0.001
+          lr_backbone: 1e-05
+          weight_decay: 0.0001
+          augmentation: d4
+          num_workers: 4
+          warmup_batches: 20
+    outs:
+    - path: metrics/vit_b_16_partial/learning_curves.png
+      hash: md5
+      md5: ec924b477230d3cb2bb42a6707b7428a
+      size: 57080
+    - path: metrics/vit_b_16_partial/train_history.csv
+      hash: md5
+      md5: e178debd656f5f1b5be39f0de71794a5
+      size: 2131
+    - path: models/vit_b_16_partial/model.pt
+      hash: md5
+      md5: 1d2752c4052df5f84aace9eda4177bc0
+      size: 343274003
+    - path: models/vit_b_16_partial/run_info.json
+      hash: md5
+      md5: 75a368273a90ec29cf7c754522478b6e
+      size: 377
+  evaluate@resnet50-linear_probe:
+    cmd: python src/models/evaluate.py --arch resnet50 --strategy linear_probe
     deps:
     - path: data/processed/test.csv
       hash: md5
-      md5: f5a59839402a5a439c101d52ecfdd05e
-      size: 262714
-    - path: models/resnet50_linear_probe.pt
+      md5: 4bcc1caf22f9f78f0198288747f12d50
+      size: 258663
+    - path: models/resnet50_linear_probe/model.pt
       hash: md5
-      md5: d568c6a506ecbe8a682ab07bb6fa73e2
-      size: 94432147
-    - path: models/run_info.json
+      md5: 52d5ba664bcbe99762dba8252421eda8
+      size: 94409907
+    - path: models/resnet50_linear_probe/run_info.json
       hash: md5
-      md5: 818a41cc0c497be682cef919e45da490
-      size: 280
+      md5: f836dce8ebcc1cb6b124f9ab40e0f14b
+      size: 382
     - path: src/data/dataset.py
       hash: md5
-      md5: 3100f37fcf58b3c57c604e60fe13efb7
-      size: 4951
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
     - path: src/models/architecture.py
       hash: md5
-      md5: 0c5f2a634bc883a5cece81ae47d03573
-      size: 1706
+      md5: dab8c5df93051c1d808191b3a17663d1
+      size: 4348
     - path: src/models/evaluate.py
       hash: md5
-      md5: ad7bd68f2374868a899fa626c9e458f0
-      size: 6226
+      md5: b187d416e048b9b30f30790f014f78c3
+      size: 8429
     params:
       params.yaml:
-        mlflow.registered_model: EuroSAT-ResNet50
+        mlflow.registered_model: EuroSAT-Classifier
         mlflow.tracking_uri: sqlite:///mlflow.db
         train.batch_size: 32
         train.img_size: 224
+        train.num_workers: 4
     outs:
-    - path: metrics/classification_report.json
+    - path: metrics/resnet50_linear_probe/classification_report.json
       hash: md5
-      md5: 14ae8bac0ec4312e300e786f857e2b37
-      size: 1789
-    - path: metrics/confusion_matrix.png
+      md5: 66f71d43b50712a7a9fa3264422f4b71
+      size: 1815
+    - path: metrics/resnet50_linear_probe/confusion_matrix.json
       hash: md5
-      md5: 4dde456e2940665040a60a7e9e503585
-      size: 83704
-    - path: metrics/registry.json
+      md5: 60b8c204089cbe82a00c937f7308d722
+      size: 1256
+    - path: metrics/resnet50_linear_probe/confusion_matrix.png
       hash: md5
-      md5: 1444a81bd7284c616733c2471d47803a
-      size: 136
-    - path: metrics/scores.json
+      md5: 565a30ae05dc0a69761bb3cbf3a336ff
+      size: 83519
+    - path: metrics/resnet50_linear_probe/registry.json
       hash: md5
-      md5: e102ac32c9f214cdb4e0d19e7675c203
-      size: 273
-  export:
-    cmd: python src/models/export_onnx.py
+      md5: 0fce7df03a5565ab6aba1d543a3d5e86
+      size: 175
+    - path: metrics/resnet50_linear_probe/scores.json
+      hash: md5
+      md5: 58096caa2c955285ffd38a42a8ad2cc9
+      size: 272
+    - path: metrics/resnet50_linear_probe/test_predictions.csv
+      hash: md5
+      md5: b3ccea6fac8e5141f6fb3675233c5359
+      size: 267238
+  evaluate@resnet50-partial:
+    cmd: python src/models/evaluate.py --arch resnet50 --strategy partial
     deps:
     - path: data/processed/test.csv
       hash: md5
-      md5: f5a59839402a5a439c101d52ecfdd05e
-      size: 262714
+      md5: 4bcc1caf22f9f78f0198288747f12d50
+      size: 258663
+    - path: models/resnet50_partial/model.pt
+      hash: md5
+      md5: ccddc39b67d863ab817eb518fc5d7747
+      size: 94409907
+    - path: models/resnet50_partial/run_info.json
+      hash: md5
+      md5: 60bd4b271bc750e24c027852741ef95e
+      size: 376
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
+    - path: src/models/architecture.py
+      hash: md5
+      md5: dab8c5df93051c1d808191b3a17663d1
+      size: 4348
+    - path: src/models/evaluate.py
+      hash: md5
+      md5: b187d416e048b9b30f30790f014f78c3
+      size: 8429
+    params:
+      params.yaml:
+        mlflow.registered_model: EuroSAT-Classifier
+        mlflow.tracking_uri: sqlite:///mlflow.db
+        train.batch_size: 32
+        train.img_size: 224
+        train.num_workers: 4
+    outs:
+    - path: metrics/resnet50_partial/classification_report.json
+      hash: md5
+      md5: 4e4859040d37c26753b4f2e040949d55
+      size: 1788
+    - path: metrics/resnet50_partial/confusion_matrix.json
+      hash: md5
+      md5: 24193d4991260d4165be371fa2f7b95c
+      size: 1255
+    - path: metrics/resnet50_partial/confusion_matrix.png
+      hash: md5
+      md5: 405b45ec2f538427f251430484833053
+      size: 83438
+    - path: metrics/resnet50_partial/registry.json
+      hash: md5
+      md5: f58f23ecbec12edae0b6320ab93d3e53
+      size: 170
+    - path: metrics/resnet50_partial/scores.json
+      hash: md5
+      md5: 7b71ca2cb90a44e7964c9e1bff6cf691
+      size: 273
+    - path: metrics/resnet50_partial/test_predictions.csv
+      hash: md5
+      md5: 927096da44b9b34050b52cd57aa46f69
+      size: 265767
+  evaluate@vit_b_16-linear_probe:
+    cmd: python src/models/evaluate.py --arch vit_b_16 --strategy linear_probe
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 4bcc1caf22f9f78f0198288747f12d50
+      size: 258663
+    - path: models/vit_b_16_linear_probe/model.pt
+      hash: md5
+      md5: 929d3fed771f7f7e5573246798b6f8ba
+      size: 343274003
+    - path: models/vit_b_16_linear_probe/run_info.json
+      hash: md5
+      md5: 846dd5acdcf63295d160bc64467ea665
+      size: 381
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
+    - path: src/models/architecture.py
+      hash: md5
+      md5: dab8c5df93051c1d808191b3a17663d1
+      size: 4348
+    - path: src/models/evaluate.py
+      hash: md5
+      md5: b187d416e048b9b30f30790f014f78c3
+      size: 8429
+    params:
+      params.yaml:
+        mlflow.registered_model: EuroSAT-Classifier
+        mlflow.tracking_uri: sqlite:///mlflow.db
+        train.batch_size: 32
+        train.img_size: 224
+        train.num_workers: 4
+    outs:
+    - path: metrics/vit_b_16_linear_probe/classification_report.json
+      hash: md5
+      md5: f2fe56345277540e91979b14cf9c45c5
+      size: 1832
+    - path: metrics/vit_b_16_linear_probe/confusion_matrix.json
+      hash: md5
+      md5: 1e3eb89dfe329b987c1b5971dbec31d8
+      size: 1257
+    - path: metrics/vit_b_16_linear_probe/confusion_matrix.png
+      hash: md5
+      md5: 0c3e6c2bb91741cda08bca73b4f40d77
+      size: 82559
+    - path: metrics/vit_b_16_linear_probe/registry.json
+      hash: md5
+      md5: 075c498440f030f8e3969c1f014f9154
+      size: 175
+    - path: metrics/vit_b_16_linear_probe/scores.json
+      hash: md5
+      md5: 5faddf7a339e60222439eb2659556763
+      size: 273
+    - path: metrics/vit_b_16_linear_probe/test_predictions.csv
+      hash: md5
+      md5: dd42875575102fdbe405a4e2a0a382e8
+      size: 267171
+  evaluate@vit_b_16-partial:
+    cmd: python src/models/evaluate.py --arch vit_b_16 --strategy partial
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 4bcc1caf22f9f78f0198288747f12d50
+      size: 258663
+    - path: models/vit_b_16_partial/model.pt
+      hash: md5
+      md5: 1d2752c4052df5f84aace9eda4177bc0
+      size: 343274003
+    - path: models/vit_b_16_partial/run_info.json
+      hash: md5
+      md5: 75a368273a90ec29cf7c754522478b6e
+      size: 377
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
+    - path: src/models/architecture.py
+      hash: md5
+      md5: dab8c5df93051c1d808191b3a17663d1
+      size: 4348
+    - path: src/models/evaluate.py
+      hash: md5
+      md5: b187d416e048b9b30f30790f014f78c3
+      size: 8429
+    params:
+      params.yaml:
+        mlflow.registered_model: EuroSAT-Classifier
+        mlflow.tracking_uri: sqlite:///mlflow.db
+        train.batch_size: 32
+        train.img_size: 224
+        train.num_workers: 4
+    outs:
+    - path: metrics/vit_b_16_partial/classification_report.json
+      hash: md5
+      md5: 2c38f5be7e54eb2391e49105034d949c
+      size: 1738
+    - path: metrics/vit_b_16_partial/confusion_matrix.json
+      hash: md5
+      md5: f5d3db28c6331364b5c082255018c8aa
+      size: 1254
+    - path: metrics/vit_b_16_partial/confusion_matrix.png
+      hash: md5
+      md5: 5d98df8a9634860190264884b0f8e6c7
+      size: 81518
+    - path: metrics/vit_b_16_partial/registry.json
+      hash: md5
+      md5: 64eccb83f6adf2f662297cc770ef016f
+      size: 170
+    - path: metrics/vit_b_16_partial/scores.json
+      hash: md5
+      md5: 9ad1f09e8023ead9dd3ebf5647a8d29a
+      size: 272
+    - path: metrics/vit_b_16_partial/test_predictions.csv
+      hash: md5
+      md5: 4dfbb143e75c82d4e780174cf23c58a0
+      size: 260116
+  export@resnet50-linear_probe:
+    cmd: python src/models/export_onnx.py --arch resnet50 --strategy 
+      linear_probe
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 4bcc1caf22f9f78f0198288747f12d50
+      size: 258663
     - path: data/raw
       hash: md5
       md5: df879aae2410cb9e50c444b05b1abb8d.dir
       size: 91844360
       nfiles: 27000
-    - path: metrics/registry.json
+    - path: metrics/resnet50_linear_probe/registry.json
       hash: md5
-      md5: 1444a81bd7284c616733c2471d47803a
-      size: 136
-    - path: metrics/scores.json
+      md5: 0fce7df03a5565ab6aba1d543a3d5e86
+      size: 175
+    - path: metrics/resnet50_linear_probe/scores.json
       hash: md5
-      md5: e102ac32c9f214cdb4e0d19e7675c203
-      size: 273
-    - path: models/resnet50_linear_probe.pt
+      md5: 58096caa2c955285ffd38a42a8ad2cc9
+      size: 272
+    - path: models/resnet50_linear_probe/model.pt
       hash: md5
-      md5: d568c6a506ecbe8a682ab07bb6fa73e2
-      size: 94432147
-    - path: models/run_info.json
+      md5: 52d5ba664bcbe99762dba8252421eda8
+      size: 94409907
+    - path: models/resnet50_linear_probe/run_info.json
       hash: md5
-      md5: 818a41cc0c497be682cef919e45da490
-      size: 280
+      md5: f836dce8ebcc1cb6b124f9ab40e0f14b
+      size: 382
     - path: src/data/dataset.py
       hash: md5
-      md5: 3100f37fcf58b3c57c604e60fe13efb7
-      size: 4951
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
     - path: src/models/architecture.py
       hash: md5
-      md5: 0c5f2a634bc883a5cece81ae47d03573
-      size: 1706
+      md5: dab8c5df93051c1d808191b3a17663d1
+      size: 4348
     - path: src/models/export_onnx.py
       hash: md5
-      md5: 238e8eba7d6e0f0ba8d50f59caeb757f
-      size: 11062
+      md5: 55bc75ff82fe0a8cf3894da5a01966df
+      size: 18114
+    - path: src/utils/attention_rollout.py
+      hash: md5
+      md5: c87b9673db071ad784afa327c91a2114
+      size: 2987
     params:
       params.yaml:
         export:
           opset: 18
           atol_logits: 0.0001
-          rtol_features: 0.0001
-          n_check: 100
+          rtol_logits: 0.0001
+          rtol_aux: 0.0001
           latency_runs: 50
           eval_batch_size: 8
-          int8_eval_subset: 500
+          int8_eval_subset:
+          int8_max_f1_drop: 0.01
+          int8_min_latency_gain: 0.1
         mlflow.tracking_uri: sqlite:///mlflow.db
         seed: 42
         train.img_size: 224
     outs:
-    - path: metrics/export.json
+    - path: metrics/resnet50_linear_probe/export.json
       hash: md5
-      md5: fe24eb8526392d6a019695a5f5d2e80e
-      size: 766
-    - path: models/fc_weights.npz
+      md5: 99c821c014385b764a10cce200eb9337
+      size: 1872
+    - path: models/resnet50_linear_probe/onnx
       hash: md5
-      md5: ea2c1e530c3ae026c86b7f44649ae0db
-      size: 82466
-    - path: models/model_metadata.json
+      md5: f92dde5806223503e20bbfd01f3a4b5b.dir
+      size: 212359637
+      nfiles: 5
+  export@resnet50-partial:
+    cmd: python src/models/export_onnx.py --arch resnet50 --strategy partial
+    deps:
+    - path: data/processed/test.csv
       hash: md5
-      md5: 8fa73db1da6052cf9050f9a2c65b9017
-      size: 848
-    - path: models/resnet50.onnx
+      md5: 4bcc1caf22f9f78f0198288747f12d50
+      size: 258663
+    - path: data/raw
       hash: md5
-      md5: 5387e49f3083cf4f6d0d4cf35fce1c75
-      size: 94270429
-    - path: models/resnet50_int8.onnx
+      md5: df879aae2410cb9e50c444b05b1abb8d.dir
+      size: 91844360
+      nfiles: 27000
+    - path: metrics/resnet50_partial/registry.json
       hash: md5
-      md5: 2824705b7a33d08837e317be81c003d4
-      size: 23789692
+      md5: f58f23ecbec12edae0b6320ab93d3e53
+      size: 170
+    - path: metrics/resnet50_partial/scores.json
+      hash: md5
+      md5: 7b71ca2cb90a44e7964c9e1bff6cf691
+      size: 273
+    - path: models/resnet50_partial/model.pt
+      hash: md5
+      md5: ccddc39b67d863ab817eb518fc5d7747
+      size: 94409907
+    - path: models/resnet50_partial/run_info.json
+      hash: md5
+      md5: 60bd4b271bc750e24c027852741ef95e
+      size: 376
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
+    - path: src/models/architecture.py
+      hash: md5
+      md5: dab8c5df93051c1d808191b3a17663d1
+      size: 4348
+    - path: src/models/export_onnx.py
+      hash: md5
+      md5: 55bc75ff82fe0a8cf3894da5a01966df
+      size: 18114
+    - path: src/utils/attention_rollout.py
+      hash: md5
+      md5: c87b9673db071ad784afa327c91a2114
+      size: 2987
+    params:
+      params.yaml:
+        export:
+          opset: 18
+          atol_logits: 0.0001
+          rtol_logits: 0.0001
+          rtol_aux: 0.0001
+          latency_runs: 50
+          eval_batch_size: 8
+          int8_eval_subset:
+          int8_max_f1_drop: 0.01
+          int8_min_latency_gain: 0.1
+        mlflow.tracking_uri: sqlite:///mlflow.db
+        seed: 42
+        train.img_size: 224
+    outs:
+    - path: metrics/resnet50_partial/export.json
+      hash: md5
+      md5: c168b7a182ed203562f20383f9eff374
+      size: 1868
+    - path: models/resnet50_partial/onnx
+      hash: md5
+      md5: 10d43100015e0448176745022b9d5afa.dir
+      size: 212359656
+      nfiles: 5
+  export@vit_b_16-linear_probe:
+    cmd: python src/models/export_onnx.py --arch vit_b_16 --strategy 
+      linear_probe
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 4bcc1caf22f9f78f0198288747f12d50
+      size: 258663
+    - path: data/raw
+      hash: md5
+      md5: df879aae2410cb9e50c444b05b1abb8d.dir
+      size: 91844360
+      nfiles: 27000
+    - path: metrics/vit_b_16_linear_probe/registry.json
+      hash: md5
+      md5: 075c498440f030f8e3969c1f014f9154
+      size: 175
+    - path: metrics/vit_b_16_linear_probe/scores.json
+      hash: md5
+      md5: 5faddf7a339e60222439eb2659556763
+      size: 273
+    - path: models/vit_b_16_linear_probe/model.pt
+      hash: md5
+      md5: 929d3fed771f7f7e5573246798b6f8ba
+      size: 343274003
+    - path: models/vit_b_16_linear_probe/run_info.json
+      hash: md5
+      md5: 846dd5acdcf63295d160bc64467ea665
+      size: 381
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
+    - path: src/models/architecture.py
+      hash: md5
+      md5: dab8c5df93051c1d808191b3a17663d1
+      size: 4348
+    - path: src/models/export_onnx.py
+      hash: md5
+      md5: 55bc75ff82fe0a8cf3894da5a01966df
+      size: 18114
+    - path: src/utils/attention_rollout.py
+      hash: md5
+      md5: c87b9673db071ad784afa327c91a2114
+      size: 2987
+    params:
+      params.yaml:
+        export:
+          opset: 18
+          atol_logits: 0.0001
+          rtol_logits: 0.0001
+          rtol_aux: 0.0001
+          latency_runs: 50
+          eval_batch_size: 8
+          int8_eval_subset:
+          int8_max_f1_drop: 0.01
+          int8_min_latency_gain: 0.1
+        mlflow.tracking_uri: sqlite:///mlflow.db
+        seed: 42
+        train.img_size: 224
+    outs:
+    - path: metrics/vit_b_16_linear_probe/export.json
+      hash: md5
+      md5: 729bf74044ce53bfdfab2c5f65d51a09
+      size: 1351
+    - path: models/vit_b_16_linear_probe/onnx
+      hash: md5
+      md5: 925528d4bb110a527ee63dee5bff50f7.dir
+      size: 431122020
+      nfiles: 3
+  export@vit_b_16-partial:
+    cmd: python src/models/export_onnx.py --arch vit_b_16 --strategy partial
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 4bcc1caf22f9f78f0198288747f12d50
+      size: 258663
+    - path: data/raw
+      hash: md5
+      md5: df879aae2410cb9e50c444b05b1abb8d.dir
+      size: 91844360
+      nfiles: 27000
+    - path: metrics/vit_b_16_partial/registry.json
+      hash: md5
+      md5: 64eccb83f6adf2f662297cc770ef016f
+      size: 170
+    - path: metrics/vit_b_16_partial/scores.json
+      hash: md5
+      md5: 9ad1f09e8023ead9dd3ebf5647a8d29a
+      size: 272
+    - path: models/vit_b_16_partial/model.pt
+      hash: md5
+      md5: 1d2752c4052df5f84aace9eda4177bc0
+      size: 343274003
+    - path: models/vit_b_16_partial/run_info.json
+      hash: md5
+      md5: 75a368273a90ec29cf7c754522478b6e
+      size: 377
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 77a8ef4765dd03a6885945e0e2d04334
+      size: 6247
+    - path: src/models/architecture.py
+      hash: md5
+      md5: dab8c5df93051c1d808191b3a17663d1
+      size: 4348
+    - path: src/models/export_onnx.py
+      hash: md5
+      md5: 55bc75ff82fe0a8cf3894da5a01966df
+      size: 18114
+    - path: src/utils/attention_rollout.py
+      hash: md5
+      md5: c87b9673db071ad784afa327c91a2114
+      size: 2987
+    params:
+      params.yaml:
+        export:
+          opset: 18
+          atol_logits: 0.0001
+          rtol_logits: 0.0001
+          rtol_aux: 0.0001
+          latency_runs: 50
+          eval_batch_size: 8
+          int8_eval_subset:
+          int8_max_f1_drop: 0.01
+          int8_min_latency_gain: 0.1
+        mlflow.tracking_uri: sqlite:///mlflow.db
+        seed: 42
+        train.img_size: 224
+    outs:
+    - path: metrics/vit_b_16_partial/export.json
+      hash: md5
+      md5: d20613fa72aacd24ab342bcb4710a093
+      size: 1349
+    - path: models/vit_b_16_partial/onnx
+      hash: md5
+      md5: fa887a827466eddb2d302b104b6e6ec2.dir
+      size: 431122038
+      nfiles: 3
+  compare:
+    cmd: python src/models/compare.py
+    deps:
+    - path: metrics/resnet50_linear_probe/export.json
+      hash: md5
+      md5: 99c821c014385b764a10cce200eb9337
+      size: 1872
+    - path: metrics/resnet50_linear_probe/test_predictions.csv
+      hash: md5
+      md5: b3ccea6fac8e5141f6fb3675233c5359
+      size: 267238
+    - path: metrics/resnet50_partial/export.json
+      hash: md5
+      md5: c168b7a182ed203562f20383f9eff374
+      size: 1868
+    - path: metrics/resnet50_partial/test_predictions.csv
+      hash: md5
+      md5: 927096da44b9b34050b52cd57aa46f69
+      size: 265767
+    - path: metrics/vit_b_16_linear_probe/export.json
+      hash: md5
+      md5: 729bf74044ce53bfdfab2c5f65d51a09
+      size: 1351
+    - path: metrics/vit_b_16_linear_probe/test_predictions.csv
+      hash: md5
+      md5: dd42875575102fdbe405a4e2a0a382e8
+      size: 267171
+    - path: metrics/vit_b_16_partial/export.json
+      hash: md5
+      md5: d20613fa72aacd24ab342bcb4710a093
+      size: 1349
+    - path: metrics/vit_b_16_partial/test_predictions.csv
+      hash: md5
+      md5: 4dfbb143e75c82d4e780174cf23c58a0
+      size: 260116
+    - path: models/resnet50_linear_probe/run_info.json
+      hash: md5
+      md5: f836dce8ebcc1cb6b124f9ab40e0f14b
+      size: 382
+    - path: models/resnet50_partial/run_info.json
+      hash: md5
+      md5: 60bd4b271bc750e24c027852741ef95e
+      size: 376
+    - path: models/vit_b_16_linear_probe/run_info.json
+      hash: md5
+      md5: 846dd5acdcf63295d160bc64467ea665
+      size: 381
+    - path: models/vit_b_16_partial/run_info.json
+      hash: md5
+      md5: 75a368273a90ec29cf7c754522478b6e
+      size: 377
+    - path: src/models/compare.py
+      hash: md5
+      md5: 8f4a18f2c11414be3a2190a4116c7213
+      size: 5868
+    params:
+      params.yaml:
+        grid:
+          arch:
+          - resnet50
+          - vit_b_16
+          strategy:
+          - linear_probe
+          - partial
+        mlflow.experiment: EuroSAT-Classification
+        mlflow.tracking_uri: sqlite:///mlflow.db
+    outs:
+    - path: metrics/comparison.json
+      hash: md5
+      md5: 5eeefe5cb6f45bac17896f4b936e475d
+      size: 12682
+    - path: metrics/test_predictions_all.csv
+      hash: md5
+      md5: 1279ca98c21ce9926fc2914d637b6a6d
+      size: 280090
