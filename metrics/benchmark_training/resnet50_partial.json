@@ -1,0 +1,35 @@
+{
+  "config": "resnet50_partial",
+  "date": "2026-12-02T14:20:44",
+  "power_source": "AC Power",
+  "device": "mps",
+  "device_name": "Apple arm64 (MPS)",
+  "machine": "macOS-26.6-arm64-arm-64bit",
+  "torch_version": "2.15.0",
+  "batch_size": 32,
+  "num_workers": 4,
+  "warmup_batches": 20,
+  "augmentation": "d4",
+  "epochs": [
+    {
+      "epoch": 1,
+      "train_s": 139.40385004200107,
+      "train_img_per_s_steady": 144.63957985620172,
+      "val_s": 29.667314250000345,
+      "epoch_s": 169.0711642920014,
+      "peak_memory_gb": 1.222836224
+    },
+    {
+      "epoch": 2,
+      "train_s": 131.5610342910004,
+      "train_img_per_s_steady": 143.73339089412457,
+      "val_s": 20.737566249999873,
+      "epoch_s": 152.29860054100027,
+      "peak_memory_gb": 1.233321984
+    }
+  ],
+  "epoch1_s_raw": 169.0711642920014,
+  "mean_epoch_s_excl_epoch1": 152.29860054100027,
+  "train_img_per_s_steady_excl_epoch1": 143.73339089412457,
+  "peak_memory_gb": 1.233321984
+}

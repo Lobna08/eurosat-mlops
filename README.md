@@ -95,13 +95,15 @@ poetry run python src/models/benchmark_training.py --configs vit_b_16_linear_pro
 
 Résultats : `metrics/benchmark_training/<config>.json`.
 
-Mesure du 02/12 (ViT-B/16), **ce Mac (M5) sur secteur** (`pmset` : AC Power), MPS, 2 epochs. Le temps « stabilisé »
+Mesure du 02/12 (4 configurations), **ce Mac (M5) sur secteur** (`pmset` : AC Power), MPS, 2 epochs. Le temps « stabilisé »
 est celui d'**une seule** epoch (la 2e) : pas de variance estimée. Comparaison avec les temps loggés pendant
 l'entraînement de nuit (`metrics/<config>/train_history.csv`) :
 
 | Config | Nuit : epoch 1 | Nuit : moyenne hors epoch 1 | Benchmark : epoch 1 | Benchmark : epoch 2 | Débit train epoch 2 | Mémoire MPS max |
 |---|---|---|---|---|---|---|
-| ViT-B/16 linear probe | 388,9 s | 547,5 s (epochs 2-12) ; 392,9 s (epochs 2-8) | 342,8 s | 360,7 s | 64,3 img/s | 1,51 Go |
+| ResNet50 linear probe | 125,9 s | 118,9 s (epochs 2-13) | 128,5 s | 114,7 s | 200,3 img/s | 1,22 Go |
+| ResNet50 partiel | 169,3 s | 167,3 s (epochs 2-10) | 169,1 s | 152,3 s | 143,7 img/s | 1,23 Go |
+| ViT-B/16 linear probe | 388,8 s | 547,5 s (epochs 2-12) ; 392,8 s (epochs 2-8) | 342,8 s | 360,7 s | 64,3 img/s | 1,51 Go |
 | ViT-B/16 partiel | 651,6 s | 550,5 s (epochs 2-11) | 567,6 s | 580,7 s | 37,2 img/s | 3,66 Go |
 
 Pendant la nuit, le ViT linear probe a été ralenti à partir de l'epoch 9 (jusqu'à 1 060 s/epoch, validation comprise :
