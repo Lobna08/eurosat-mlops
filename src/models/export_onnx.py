@@ -53,8 +53,8 @@ from pathlib import Path
 import mlflow
 import numpy as np
 import onnx
-import pandas as pd
 import onnxruntime as ort
+import pandas as pd
 import torch
 import yaml
 from onnxruntime.quantization import QuantType, quantize_dynamic
