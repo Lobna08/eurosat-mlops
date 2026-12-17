@@ -155,23 +155,34 @@ Résultats historiques de l'ancien protocole (ResNet50 linear probe sans augment
 
 ## API
 
+L'API sert le modèle **en Production** dans le Model Registry : `EuroSAT-Classifier` v4 (`vit_b_16_partial`, ViT-B/16 dégel partiel), au format **ONNX INT8** et via ONNX Runtime CPU (sans PyTorch). Elle est décrite par `backend/serving.json` (versionné dans Git), que génère `src/models/serving_manifest.py` à partir de MLflow et des sorties DVC. Ce fichier est à regénérer et à commiter après chaque promotion.
+
+**Contrôle d'intégrité :** au démarrage, l'API compare le MD5 du `.onnx` à `serving_md5`. S'ils diffèrent, elle **refuse de démarrer**. Si le modèle est absent (`models/` non récupéré ou non monté), elle démarre et répond `503`.
+
 ```zsh
+poetry run dvc pull                                   # models/vit_b_16_partial/onnx/model_int8.onnx
 cd backend
 ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Swagger : http://127.0.0.1:8000/docs
 
-- `GET /health` : état du service, modèle chargé, version du Registry, GPU disponible (503 si le modèle n'est pas chargé).
-- `GET /model/metadata` : nom, architecture, version du Registry, classes, métriques sur le test.
-- `POST /predict` : image → classe prédite, probabilités des 10 classes, latence serveur en ms (400 si le fichier n'est pas une image).
-- `POST /predict/visualize` : image → PNG de la carte d'activation (CAM) de la classe prédite.
+- `GET /health` : état du service, modèle chargé, MD5 vérifié, version du Registry, GPU disponible (503 si le modèle n'est pas chargé).
+- `GET /model/metadata` : version du Registry, stage, `run_id`, artefact servi et son MD5, classes, F1 macro et accuracy du format servi sur le test (stage export en batch 8, et mode servi en batch 1), latence CPU (batch 1), avec la source et la date des mesures.
+- `POST /predict` : image → classe prédite, probabilités des 10 classes, latences serveur en ms (400 si le fichier est vide ou n'est pas une image, 413 au-delà de 10 Mo).
+- `POST /predict/visualize` : **retiré temporairement** ; il reviendra avec l'Attention Rollout du ViT.
 
 ```zsh
 curl -X POST http://127.0.0.1:8000/predict -F "file=@data/raw/EuroSAT_RGB/AnnualCrop/AnnualCrop_10.jpg"
 ```
 
-Par défaut, l'API charge encore le modèle de l'ancien protocole (`models/resnet50.onnx`, ResNet50 linear probe) ; elle sera branchée sur le modèle mis en Production après la comparaison des 4 configurations. Un modèle ResNet50 du nouveau pipeline peut déjà être servi avec `MODEL_PATH=models/<config>/onnx/model.onnx`.
+Image Docker (inférence CPU) : `docker build -t eurosat-api backend && docker run -p 8000:8000 -v "$PWD/models:/models:ro" eurosat-api`.
+
+**Prétraitement :** la référence est `build_transforms(train=False)` (`src/data/dataset.py`, torchvision), utilisée par `evaluate` et `export`. L'API n'embarque pas torch : elle en garde une réimplémentation NumPy/PIL (`backend/app/inference.py`). C'est une duplication assumée, dont l'équivalence est testée de deux façons. D'abord, les tenseurs sont identiques sur les 4 050 images du test (`tests/test_export.py`). Ensuite, de bout en bout, la chaîne de l'API redonne exactement la F1 et l'accuracy du stage `export` (`tests/test_serving.py`).
+
+**Quantification dynamique et taille de batch :** l'INT8 dynamique calcule l'échelle des activations sur tout le batch, donc la prédiction d'une image dépend légèrement des autres images du batch. `/model/metadata` expose donc deux jeux de métriques sur le même test. `test_metrics` vient du stage `export` (batch 8 : F1 macro 0.976552). `served_metrics` correspond au mode servi par l'API, qui prédit image par image (batch 1 : F1 macro 0.976031, accuracy 0.976790 ; 5 images sur 4 050 changent de prédiction). Ces dernières sont mesurées par `src/models/measure_serving.py` avec le code de l'API, puis loggées dans le run MLflow (`test_f1_macro_int8_b1`, `test_accuracy_int8_b1`). La règle INT8 (perte < 1 pt vs FP32 0.977583) reste respectée, ce que vérifie `tests/test_serving.py`.
+
+Après une promotion : `poetry run python src/models/measure_serving.py`, puis `poetry run python src/models/serving_manifest.py`, puis commit de `backend/serving.json`.
 
 ## Suivi des expériences (MLflow)
 
@@ -203,6 +214,8 @@ src/models/export_onnx.py      ONNX FP32 / INT8, équivalence, latence CPU, règ
 src/models/benchmark_training.py  re-mesure des temps/epoch (hors DVC, sans réentraîner)
 src/models/compare.py          comparaison des 4 configurations, sélection (validation), McNemar
 src/models/promote.py          promotion manuelle en Production (hors pipeline)
+src/models/measure_serving.py  F1 / accuracy du modèle servi en batch 1 (mode API), loggées dans MLflow
+src/models/serving_manifest.py génère backend/serving.json (modèle servi, MD5, métriques)
 src/utils/gradcam.py           Grad-CAM (ResNet50) et sa forme fermée CAM servie par l'API
 src/utils/attention_rollout.py Attention Rollout (ViT-B/16)
 params.yaml / dvc.yaml         hyperparamètres et DAG DVC

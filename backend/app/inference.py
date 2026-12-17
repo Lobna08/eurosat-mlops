@@ -1,17 +1,24 @@
 """
-Service d'inference ONNX Runtime (sans PyTorch) : chargement du modele,
-pretraitement NumPy, prediction et carte d'activation (CAM).
+Service d'inference ONNX Runtime (sans PyTorch) : verification d'integrite,
+chargement du modele, pretraitement NumPy et prediction. Ne connait pas HTTP.
 
-Le pretraitement reproduit build_transforms(img_size, train=False) de
-src/data/dataset.py : resize bilineaire PIL en img_size x img_size, passage
-dans [0, 1], normalisation ImageNet. Un test verifie l'egalite des tenseurs.
+Le modele servi et ses metadonnees sont decrits par backend/serving.json
+(genere par src/models/serving_manifest.py, versionne dans Git). Au chargement,
+le MD5 du .onnx est compare a serving_md5 : en cas d'ecart, ModelIntegrityError
+empeche l'API de demarrer.
 
-CAM (Zhou et al., 2016) : le modele exporte renvoie aussi les feature maps de
-layer4 (2048 x 7 x 7). Comme la tete est GAP + couche lineaire, la carte de la
-classe c est sum_k W[c, k] * F_k. Pour cette architecture, Grad-CAM donne la
-meme carte (le gradient du logit par rapport a F_k vaut W[c, k] / 49).
+Pretraitement : la reference est build_transforms(img_size, train=False) de
+src/data/dataset.py (torchvision : Resize bilineaire, ToTensor, Normalize
+ImageNet), utilisee par les stages evaluate et export. L'API, sans torch, en
+garde une reimplementation NumPy/PIL : duplication assumee, dont l'equivalence
+est testee sur les 4 050 images du test (tests/test_export.py) et de bout en
+bout, F1 comprise (tests/test_serving.py).
+
+XAI : /predict/visualize (Attention Rollout du ViT) est retire temporairement
+et reviendra dans une etape suivante.
 """
 
+import hashlib
 import io
 import json
 import time
@@ -26,6 +33,23 @@ class InvalidImageError(ValueError):
     """Le fichier recu n'est pas une image lisible."""
 
 
+class ModelIntegrityError(RuntimeError):
+    """Le .onnx ne correspond pas au MD5 du manifeste : refus de demarrer."""
+
+
+def file_md5(path, chunk_size=1 << 20):
+    digest = hashlib.md5()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(chunk_size), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_manifest(path):
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
 def load_image(data):
     """Decode des octets en image PIL RGB, ou leve InvalidImageError."""
     try:
@@ -37,96 +61,72 @@ def load_image(data):
 
 
 def preprocess(image, img_size, mean, std):
-    """Image PIL RGB -> tenseur float32 (1, 3, img_size, img_size)."""
+    """Image PIL RGB -> tenseur float32 (1, 3, img_size, img_size).
+    Equivalent NumPy de build_transforms(img_size, train=False)."""
     resized = image.resize((img_size, img_size), Image.Resampling.BILINEAR)
     x = np.asarray(resized, dtype=np.float32) / 255.0
     x = (x - np.asarray(mean, dtype=np.float32)) / np.asarray(std, dtype=np.float32)
     return x.transpose(2, 0, 1)[np.newaxis]
 
 
-def softmax(logits):
-    z = np.exp(logits - logits.max())
-    return z / z.sum()
-
-
-def jet_colormap(values):
-    """Palette 'jet' (bleu -> rouge) pour des valeurs dans [0, 1] -> uint8 RGB."""
-    v = values[..., np.newaxis]
-    rgb = np.clip(1.5 - np.abs(4.0 * v - np.array([3.0, 2.0, 1.0])), 0.0, 1.0)
-    return (rgb * 255).astype(np.uint8)
-
-
-def overlay_cam(image, cam, size, alpha=0.45):
-    """Superpose la CAM (normalisee dans [0, 1]) a l'image, renvoie un PNG."""
-    base = np.asarray(
-        image.resize((size, size), Image.Resampling.BILINEAR), dtype=np.float32
-    )
-    heat = Image.fromarray(cam.astype(np.float32)).resize(
-        (size, size), Image.Resampling.BILINEAR
-    )
-    colored = jet_colormap(np.clip(np.asarray(heat), 0.0, 1.0)).astype(np.float32)
-    blended = ((1 - alpha) * base + alpha * colored).astype(np.uint8)
-    buffer = io.BytesIO()
-    Image.fromarray(blended).save(buffer, format="PNG")
-    return buffer.getvalue()
+def softmax(logits, axis=-1):
+    z = np.exp(logits - logits.max(axis=axis, keepdims=True))
+    return z / z.sum(axis=axis, keepdims=True)
 
 
 class InferenceService:
-    """Encapsule le modele ONNX et ses metadonnees (ne connait pas HTTP)."""
+    """Encapsule la session ONNX Runtime et le manifeste du modele servi."""
 
-    def __init__(self, model_path, metadata_path, cam_weights_path):
+    def __init__(self, model_path, manifest):
         self.model_path = Path(model_path)
-        self.metadata_path = Path(metadata_path)
-        self.cam_weights_path = Path(cam_weights_path)
+        self.manifest = manifest
         self.session = None
-        self.metadata = {}
-        self.cam_weights = None
+        self.md5_verified = False
         self.load()
 
     def load(self):
-        """Charge la session ONNX Runtime, les metadonnees et les poids de fc."""
-        for path in (self.model_path, self.metadata_path, self.cam_weights_path):
-            if not path.exists():
-                raise FileNotFoundError(f"Fichier introuvable : {path}")
+        """Verifie le MD5 puis ouvre la session ONNX Runtime (CPU)."""
+        if not self.model_path.exists():
+            raise FileNotFoundError(f"Modele introuvable : {self.model_path}")
+        actual = file_md5(self.model_path)
+        expected = self.manifest["serving_md5"]
+        if actual != expected:
+            raise ModelIntegrityError(
+                f"MD5 de {self.model_path} = {actual}, attendu {expected} "
+                "(backend/serving.json). Modele non conforme au Registry."
+            )
+        self.md5_verified = True
         self.session = ort.InferenceSession(
             str(self.model_path), providers=["CPUExecutionProvider"]
         )
-        with open(self.metadata_path, "r", encoding="utf-8") as f:
-            self.metadata = json.load(f)
-        self.cam_weights = np.load(self.cam_weights_path)["weight"]
 
     def is_ready(self):
         return self.session is not None
 
     @property
     def classes(self):
-        return self.metadata["classes"]
+        return self.manifest["classes"]
 
     @property
     def version(self):
-        meta = self.metadata
-        return (
-            f"{meta['model_name']} v{meta['registry_version']} "
-            f"({meta['registry_stage']})"
-        )
+        m = self.manifest
+        return f"{m['model_name']} v{m['registry_version']} ({m['registry_stage']})"
 
-    def run(self, image):
-        """Image PIL -> (probabilites, feature maps, temps d'inference en ms)."""
-        x = preprocess(
-            image,
-            self.metadata["img_size"],
-            self.metadata["mean"],
-            self.metadata["std"],
-        )
-        t0 = time.perf_counter()
-        logits, features = self.session.run(["logits", "features"], {"image": x})
-        inference_ms = (time.perf_counter() - t0) * 1000
-        return softmax(logits[0]), features[0], inference_ms
+    def to_tensor(self, image):
+        m = self.manifest
+        return preprocess(image, m["img_size"], m["mean"], m["std"])
+
+    def logits(self, batch):
+        """Tenseur (N, 3, H, W) -> logits (N, 10)."""
+        return self.session.run(["logits"], {"image": batch})[0]
 
     def predict(self, data):
         """Octets d'image -> dict (classe, probabilites, latences en ms)."""
         t0 = time.perf_counter()
-        probs, _, inference_ms = self.run(load_image(data))
+        x = self.to_tensor(load_image(data))
+        t1 = time.perf_counter()
+        probs = softmax(self.logits(x)[0])
+        inference_ms = (time.perf_counter() - t1) * 1000
         best = int(probs.argmax())
         return {
             "predicted_class": self.classes[best],
@@ -136,14 +136,3 @@ class InferenceService:
             "server_latency_ms": (time.perf_counter() - t0) * 1000,
             "model_version": self.version,
         }
-
-    def visualize(self, data):
-        """Octets d'image -> (PNG de la CAM superposee, classe, latence en ms)."""
-        t0 = time.perf_counter()
-        image = load_image(data)
-        probs, features, _ = self.run(image)
-        best = int(probs.argmax())
-        cam = np.maximum(np.tensordot(self.cam_weights[best], features, axes=1), 0)
-        cam = cam / cam.max() if cam.max() > 0 else cam
-        png = overlay_cam(image, cam, self.metadata["img_size"])
-        return png, self.classes[best], (time.perf_counter() - t0) * 1000
