@@ -28,6 +28,33 @@ poetry run dvc pull                     # récupère data/raw depuis le remote (
 poetry run python -m src.data.download  # télécharge EuroSAT RGB dans data/raw/EuroSAT_RGB
 ```
 
+### Remote Backblaze B2 (`b2`)
+
+Le remote `b2` (S3-compatible) est déclaré dans `.dvc/config` (URL `s3://eurosat-dvc-lobna` et endpoint `https://s3.eu-central-003.backblazeb2.com`), ce qui n'a rien de secret. Les clés vont dans `.dvc/config.local`, qui est ignoré par Git :
+
+```zsh
+read -s "B2_KEY_ID?keyID B2 : " && echo
+read -s "B2_APP_KEY?applicationKey B2 : " && echo
+poetry run dvc remote modify --local b2 access_key_id "$B2_KEY_ID"
+poetry run dvc remote modify --local b2 secret_access_key "$B2_APP_KEY"
+unset B2_KEY_ID B2_APP_KEY
+```
+
+**Contournement des sommes de contrôle (obligatoire).** Depuis boto3 1.36, le client S3 ajoute par défaut des sommes de contrôle d'intégrité (CRC) que B2 ne prend pas en charge, et les envois échouent. On force le client à ne les utiliser que si l'opération l'exige. Ces deux lignes sont à mettre dans `~/.zshrc` :
+
+```zsh
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+```
+
+**Astuce de parallélisme (`-j`) :**
+
+```zsh
+poetry run dvc push -r b2 -j 1  train export  # gros fichiers (model.pt, .onnx) : un envoi à la fois
+poetry run dvc push -r b2 -j 16 data/raw.dvc  # données (27 000 petites images) : 16 envois en parallèle
+poetry run dvc status -c -r b2            # vérification : "Cache and remote 'b2' are in sync."
+```
+
 ## Pipeline reproductible
 
 ```bash
