@@ -3,68 +3,161 @@
 Classification de l'occupation des sols (EuroSAT RGB, 27 000 images Sentinel-2, 10 classes),
 Axe 4 (Vision Transformers) du projet Deep Learning Avancé & MLOps.
 
-## Installation (Windows, convention des TPs)
+## Installation (macOS / Linux, convention des TPs)
 
-Prérequis : Python 3.11, Poetry ≥ 2, Git.
+Prérequis : Python 3.11 (macOS : `brew install python@3.11`), Poetry ≥ 2, Git. Ne pas utiliser le Python système : toujours passer par `poetry run` ou `.venv/bin/python`.
 
-```powershell
+```zsh
 poetry config virtualenvs.in-project true --local
-poetry env use py -3.11
+poetry env use python3.11
 poetry install
+poetry run python -c "import torch; print(torch.backends.mps.is_available())"  # macOS : doit afficher True
 ```
 
 ## Décisions clés
 
 - **Python 3.11 + Poetry** (`.venv` dans le projet, `poetry.lock`) : convention des TPs, qui acceptent Python 3.10 à 3.13.
-- **PyTorch CPU** (`torch 2.15.0+cpu`) sur la machine actuelle, sans GPU exploitable. Le device est détecté à l'exécution ; la machine GPU utilisera une build cu128.
-- **Baseline en linear probe** : ResNet50 ImageNet gelé, seule la couche finale est entraînée (fine-tuning impossible sur 2 cœurs CPU).
+- **Entraînement sur GPU Apple (MPS), inférence CPU** : PyTorch PyPI sur macOS (backend MPS, détection mps → cuda → cpu), wheels `pytorch-cpu` sur Linux (CI, Docker). L'API sert un modèle ONNX via ONNX Runtime CPU.
+- **CNN vs Transformer** : ResNet50 et ViT-B/16 pré-entraînés ImageNet, comparés dans les mêmes conditions (linear probe et dégel partiel du dernier quart).
 - **Anti-fuite** : split stratifié 70/15/15 (seed 42) avant toute transformation, normalisation ImageNet, sélection sur la validation, test lu uniquement par `evaluate`, arrêt du pipeline si une image est présente dans deux partitions.
 
 ## Données (DVC)
 
-```powershell
-poetry run dvc pull                     # récupère data/raw depuis le remote (C:/tmp/dvc_remote_eurosat)
+```zsh
+poetry run dvc pull                     # remote par défaut myremote (local : ~/dvc-storage/dvc_remote_eurosat)
+poetry run dvc pull -r b2               # ou depuis Backblaze B2 (voir ci-dessous)
 # ou, depuis zéro :
 poetry run python -m src.data.download  # télécharge EuroSAT RGB dans data/raw/EuroSAT_RGB
 ```
 
-## Pipeline reproductible
+### Remote Backblaze B2 (`b2`)
 
-```powershell
-poetry run dvc repro        # prepare -> train -> evaluate
-poetry run dvc dag          # graphe du pipeline
-poetry run dvc metrics show # metrics/scores.json
+Le remote `b2` (S3-compatible) est déclaré dans `.dvc/config` (URL `s3://eurosat-dvc-lobna` et endpoint `https://s3.eu-central-003.backblazeb2.com`), ce qui n'a rien de secret. Les clés vont dans `.dvc/config.local`, qui est ignoré par Git :
+
+```zsh
+read -s "B2_KEY_ID?keyID B2 : " && echo
+read -s "B2_APP_KEY?applicationKey B2 : " && echo
+poetry run dvc remote modify --local b2 access_key_id "$B2_KEY_ID"
+poetry run dvc remote modify --local b2 secret_access_key "$B2_APP_KEY"
+unset B2_KEY_ID B2_APP_KEY
 ```
 
-Toujours passer par `poetry run`, ou activer `.venv\Scripts\activate.bat` dans le dossier du projet. Les stages appellent
-`python src/...py`, qui doit être le Python du `.venv` (où `src/` est installé en package éditable).
-Sur ce CPU (2 cœurs), un `dvc repro` complet prend environ 1 h 10 (extraction des features ResNet50).
+**Contournement des sommes de contrôle (obligatoire).** Depuis boto3 1.36, le client S3 ajoute par défaut des sommes de contrôle d'intégrité (CRC) que B2 ne prend pas en charge, et les envois échouent. On force le client à ne les utiliser que si l'opération l'exige. Ces deux lignes sont à mettre dans `~/.zshrc` :
 
-Ordre des stages : `prepare` (split stratifié, contrôle des doublons) → `train` (linear probe, run MLflow)
-→ `evaluate` (métriques test sur le même run, puis enregistrement en Staging ; version écrite dans `metrics/registry.json`).
+```zsh
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+```
 
-## Résultats actuels
+**Astuce de parallélisme (`-j`) :**
 
-Run MLflow `3c0522e9491d4c19a541fb702346b18f`. ResNet50 ImageNet gelé + couche linéaire, CPU, sans augmentation.
-Split stratifié 70/15/15 (seed 42) : train 18 899 · val 4 051 · test 4 050 images.
+```zsh
+poetry run dvc push -r b2 -j 1  train export  # gros fichiers (model.pt, .onnx) : un envoi à la fois
+poetry run dvc push -r b2 -j 16 data/raw.dvc  # données (27 000 petites images) : 16 envois en parallèle
+poetry run dvc status -c -r b2            # vérification : "Cache and remote 'b2' are in sync."
+```
 
-| Métrique (test, 4 050 images) | Valeur |
-|---|---|
-| Accuracy | 0.9662 |
-| F1 macro | 0.9651 |
-| F1 weighted | 0.9662 |
-| Précision / rappel macro | 0.9652 / 0.9650 |
-| F1 par classe (min – max) | 0.9282 (PermanentCrop) – 0.9912 (Residential) |
-| Latence PyTorch CPU, batch 1 (médiane) | 138.0 ms |
-| Taille du modèle / paramètres | 94.4 Mo / 23.5 M (20 490 entraînables) |
+## Pipeline reproductible
 
-Ce baseline n'est pas final : le fine-tuning et la comparaison avec ViT-B/16 sont prévus sur GPU (checkpoint C).
+```bash
+poetry run dvc repro        # prepare -> train / evaluate / export (x4) -> compare
+poetry run dvc dag          # graphe du pipeline
+poetry run dvc metrics show # metrics/<config>/scores.json, export.json, comparison.json
+```
+
+Toujours passer par `poetry run` : les stages appellent `python src/...py`, qui doit être le Python du `.venv`
+(où `src/` est installé en package éditable).
+
+**4 configurations** (`params.yaml`, section `grid`, stages DVC en `matrix`) : ResNet50 et ViT-B/16 pré-entraînés
+ImageNet, chacun en *linear probe* (backbone gelé) et en *dégel partiel* du dernier quart (ResNet50 : `layer4` + `fc` ;
+ViT-B/16 : blocs 10-12 + norme finale + tête).
+
+Protocole commun (`params.yaml`, section `train`) : split stratifié 70/15/15 (seed 42, test isolé), normalisation
+ImageNet, augmentation D4 (flips + rotations de 90°) en train seulement, AdamW (LR tête 1e-3, LR backbone 1e-5,
+weight decay 1e-4, sans scheduler), batch 32, `max_epochs` commun (15) et early stopping de même patience (3) sur le
+F1 macro de **validation**. `best_epoch` et `stopped_epoch` sont loggés dans MLflow.
+
+Ordre des stages, par configuration :
+- `prepare` : split stratifié, contrôle des doublons (une seule fois) ;
+- `train@<arch>-<strategy>` : entraînement sur MPS, run MLflow (params, courbes, temps/epoch, mémoire MPS, modèle) ;
+- `evaluate@...` : métriques sur le test isolé, prédictions par image, matrice de confusion, puis nouvelle version
+  du modèle `EuroSAT-Classifier` en **Staging** ;
+- `export@...` : ONNX FP32 + INT8 dynamique, équivalence avec PyTorch, F1 test et latence CPU ; INT8 retenu
+  seulement si perte de F1 macro < 1 point et gain de latence ≥ 10 % (sinon FP32) ;
+- `compare` : tableau des 4 configurations, sélection du meilleur modèle **sur la validation**, prédictions test
+  consolidées, tests de McNemar entre configurations (`metrics/comparison.json`).
+
+### Export ONNX : critère d'équivalence et quantification
+
+Le stage `export` échoue si le modèle ONNX FP32 n'est pas équivalent au modèle PyTorch (CPU), vérifié sur **tout le
+test** (4 050 images, mêmes tenseurs d'entrée) :
+- logits, élément par élément, au sens de `np.allclose` (référence PyTorch) :
+  `|onnx − torch| ≤ atol + rtol·|torch|`, avec `atol = rtol = 1e-4` ;
+- 100 % d'accord de classe prédite, et F1 macro ONNX = F1 macro PyTorch ;
+- sortie XAI (features ResNet / attentions ViT) à `1e-4` près, relativement à son maximum.
+
+Ce critère remplace (02/12) une tolérance **absolue seule** (`max |Δlogit| ≤ 1e-4`) vérifiée sur 100 images, qui
+faisait échouer `export@vit_b_16-partial`. Une tolérance absolue ignore l'échelle des logits (jusqu'à ~36 en valeur
+absolue ici) alors que l'erreur d'arrondi float32 (ordre des opérations différent entre PyTorch et ONNX Runtime) est
+proportionnelle à cette échelle. Mesuré sur tout le test : l'écart absolu maximal atteint 1,4-1,5e-4 pour 3
+configurations sur 4 (ResNet50 partiel, ViT-B/16 linear probe et partiel), sans **aucune** prédiction différente ;
+le rapport `|Δ| / (atol + rtol·|ref|)` reste ≤ 0,81. `atol + rtol·|ref|` est la forme standard (`np.allclose`,
+`torch.testing.assert_close`) ; les conditions sur les classes et le F1 garantissent ce qui compte pour l'API.
+L'accord avec les prédictions du stage `evaluate` (PyTorch sur MPS) est rapporté à titre informatif.
+
+Quantification **dynamique** INT8 (ONNX Runtime, pas de quantification statique) :
+- `model_int8.onnx` : tous les opérateurs supportés (pour ResNet50, les convolutions deviennent des `ConvInteger`) ;
+- `model_int8_matmul.onnx` (ResNet50 seulement) : `op_types_to_quantize=["MatMul", "Gemm"]`, convolutions en FP32.
+
+Chaque variante passe la même règle ; le format retenu (`retained_format` dans `export.json`) est la variante
+acceptée la plus rapide, ou FP32 si aucune ne l'est.
+
+### Benchmark des temps d'entraînement
+
+`src/models/benchmark_training.py` re-mesure les temps/epoch avec la même boucle que `train.py` (1 à 3 epochs,
+débit stabilisé hors warm-up, epoch 1 rapportée à part), **sans réentraîner** : rien n'est écrit dans `models/`, ni
+dans MLflow. Il refuse de tourner sur batterie (source d'alimentation lue avec `pmset`).
+
+```bash
+poetry run python src/models/benchmark_training.py --configs vit_b_16_linear_probe vit_b_16_partial --epochs 2
+```
+
+Résultats : `metrics/benchmark_training/<config>.json`.
+
+Mesure du 02/12 (4 configurations), **ce Mac (M5) sur secteur** (`pmset` : AC Power), MPS, 2 epochs. Le temps « stabilisé »
+est celui d'**une seule** epoch (la 2e) : pas de variance estimée. Comparaison avec les temps loggés pendant
+l'entraînement de nuit (`metrics/<config>/train_history.csv`) :
+
+| Config | Nuit : epoch 1 | Nuit : moyenne hors epoch 1 | Benchmark : epoch 1 | Benchmark : epoch 2 | Débit train epoch 2 | Mémoire MPS max |
+|---|---|---|---|---|---|---|
+| ResNet50 linear probe | 125,9 s | 118,9 s (epochs 2-13) | 128,5 s | 114,7 s | 200,3 img/s | 1,22 Go |
+| ResNet50 partiel | 169,3 s | 167,3 s (epochs 2-10) | 169,1 s | 152,3 s | 143,7 img/s | 1,23 Go |
+| ViT-B/16 linear probe | 388,8 s | 547,5 s (epochs 2-12) ; 392,8 s (epochs 2-8) | 342,8 s | 360,7 s | 64,3 img/s | 1,51 Go |
+| ViT-B/16 partiel | 651,6 s | 550,5 s (epochs 2-11) | 567,6 s | 580,7 s | 37,2 img/s | 3,66 Go |
+
+Pendant la nuit, le ViT linear probe a été ralenti à partir de l'epoch 9 (jusqu'à 1 060 s/epoch, validation comprise :
+la cause, côté machine, n'est pas mesurée) ; ses epochs 2-8 sont la référence stable de la nuit.
+
+La promotion en **Production** n'est pas automatique : c'est une décision humaine, après lecture de
+`metrics/comparison.json`.
+
+```bash
+poetry run python src/models/promote.py            # simulation
+poetry run python src/models/promote.py --confirm  # transition -> Production
+```
+
+## Résultats
+
+Les résultats des 4 configurations seront reportés ici après le `dvc repro` complet.
+
+Résultats historiques de l'ancien protocole (ResNet50 linear probe sans augmentation, ancien CPU 2 cœurs) :
+`metrics/legacy_resnet50_linear_probe_cpu/`. Ils ne sont pas comparables au protocole actuel.
 
 ## API
 
-```powershell
+```zsh
 cd backend
-..\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Swagger : http://127.0.0.1:8000/docs
@@ -74,23 +167,24 @@ Swagger : http://127.0.0.1:8000/docs
 - `POST /predict` : image → classe prédite, probabilités des 10 classes, latence serveur en ms (400 si le fichier n'est pas une image).
 - `POST /predict/visualize` : image → PNG de la carte d'activation (CAM) de la classe prédite.
 
-```powershell
-curl.exe -X POST http://127.0.0.1:8000/predict -F "file=@data/raw/EuroSAT_RGB/AnnualCrop/AnnualCrop_10.jpg"
+```zsh
+curl -X POST http://127.0.0.1:8000/predict -F "file=@data/raw/EuroSAT_RGB/AnnualCrop/AnnualCrop_10.jpg"
 ```
 
-L'API sert le modèle ONNX FP32 (F1 macro 0.9651 sur le test complet, 59.1 ms en batch 1) plutôt que l'INT8 dynamique, qui est 4 fois plus petit (23.8 Mo contre 94.3 Mo) mais plus lent sur ce CPU (1 147.2 ms) et moins précis (F1 macro 0.8444 contre 0.9674 pour le FP32 sur les mêmes 500 images du test).
+Par défaut, l'API charge encore le modèle de l'ancien protocole (`models/resnet50.onnx`, ResNet50 linear probe) ; elle sera branchée sur le modèle mis en Production après la comparaison des 4 configurations. Un modèle ResNet50 du nouveau pipeline peut déjà être servi avec `MODEL_PATH=models/<config>/onnx/model.onnx`.
 
 ## Suivi des expériences (MLflow)
 
-```powershell
+```bash
 poetry run mlflow server --backend-store-uri sqlite:///mlflow.db --default-artifact-root ./mlruns --host 127.0.0.1 --port 5000
 ```
 
-Interface : http://127.0.0.1:5000 (expérience `EuroSAT-Classification`, modèle `EuroSAT-ResNet50`).
+Interface : http://127.0.0.1:5000 (expérience `EuroSAT-Classification`, modèle `EuroSAT-Classifier`).
+Sur macOS, ouvrir `127.0.0.1` et non `localhost` : le récepteur AirPlay écoute aussi sur le port 5000.
 
 ## Qualité
 
-```powershell
+```zsh
 poetry run black --check src tests
 poetry run isort --check-only src tests
 poetry run flake8 src tests
@@ -100,10 +194,16 @@ poetry run pytest -v
 ## Structure
 
 ```
-src/data/dataset.py        split stratifié (stage prepare) + Dataset PyTorch
-src/data/download.py       téléchargement unique du dataset brut
-src/models/architecture.py ResNet50 (ViT/Swin à venir)
-src/models/train.py        linear probe + tracking MLflow (modèle loggé)
-src/models/evaluate.py     métriques sur le test isolé + enregistrement Registry (Staging)
-params.yaml / dvc.yaml     hyperparamètres et DAG DVC
+src/data/dataset.py            split stratifié (stage prepare), augmentation D4, Dataset PyTorch
+src/data/download.py           téléchargement unique du dataset brut
+src/models/architecture.py     ResNet50 / ViT-B/16, gel et dégel partiel, groupes de LR
+src/models/train.py            entraînement + early stopping + tracking MLflow
+src/models/evaluate.py         métriques sur le test isolé + version du Registry (Staging)
+src/models/export_onnx.py      ONNX FP32 / INT8, équivalence, latence CPU, règle INT8
+src/models/benchmark_training.py  re-mesure des temps/epoch (hors DVC, sans réentraîner)
+src/models/compare.py          comparaison des 4 configurations, sélection (validation), McNemar
+src/models/promote.py          promotion manuelle en Production (hors pipeline)
+src/utils/gradcam.py           Grad-CAM (ResNet50) et sa forme fermée CAM servie par l'API
+src/utils/attention_rollout.py Attention Rollout (ViT-B/16)
+params.yaml / dvc.yaml         hyperparamètres et DAG DVC
 ```

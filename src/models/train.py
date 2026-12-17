@@ -1,19 +1,27 @@
 """
-Stage DVC 'train' : baseline ResNet50 en linear probe + tracking MLflow.
+Stage DVC 'train' (matrix arch x strategy) : transfert ImageNet + tracking MLflow.
 
-Linear probe : le backbone ImageNet est gele, on extrait une seule fois les
-features (2048-d) des images train/val, puis on entraine uniquement la couche
-fc sur ces features. Choix impose par la machine temporaire (CPU 2 coeurs) :
-un fine-tuning complet est reporte a la machine GPU (checkpoint C).
-Consequence assumee : les augmentations ne sont pas utilisees ici (features
-pre-calculees une fois), elles le seront lors du fine-tuning.
+    python src/models/train.py --arch {resnet50,vit_b_16} \
+                               --strategy {linear_probe,partial}
 
-Le meilleur epoch est choisi sur le F1 macro de VALIDATION ; le test n'est
-jamais lu dans ce script.
+Protocole commun aux 4 configurations (params.yaml, section train) :
+  - split stratifie du stage prepare (seed globale), test jamais lu ici ;
+  - normalisation ImageNet, augmentation D4 en train seulement ;
+  - AdamW, 2 groupes de LR (tete / backbone degele), sans scheduler ;
+  - meme budget : max_epochs commun + early stopping de meme patience sur le
+    F1 macro de VALIDATION ; best_epoch et stopped_epoch sont loggés.
 
-Le modele est logge dans le run MLflow mais N'EST PAS enregistre dans le
-Model Registry ici : l'enregistrement (Staging) est fait par evaluate.py,
-une fois les metriques test connues (entrainer -> evaluer -> enregistrer).
+Le modele retenu (meilleur epoch sur la validation) est sauvegarde et loggé dans
+le run MLflow ; il n'est PAS enregistre dans le Model Registry ici :
+l'enregistrement est fait par evaluate.py, une fois les metriques test connues.
+
+Temps : chaque epoch est chronometree (train et validation separement, device
+synchronise). Le debit "stabilise" exclut les `warmup_batches` premiers batchs
+de chaque epoch (compilation des kernels MPS a la premiere epoch) ; le temps
+moyen par epoch est calcule hors epoch 1, rapportee a part.
+Memoire (MPS) : torch.mps.driver_allocated_memory(), memoire reservee par
+l'allocateur Metal (cache compris), echantillonnee apres chaque batch ; son
+maximum sert de proxy du pic (memoire unifiee : pas de compteur de pic natif).
 """
 
 import os
@@ -24,9 +32,12 @@ import os
 # (ex. PYTORCH_ENABLE_MPS_FALLBACK=0 pour reperer ces operations) reste prioritaire.
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 
+import argparse
+import copy
 import json
 import platform
 import random
+import statistics
 import time
 from pathlib import Path
 
@@ -43,7 +54,15 @@ from torch import nn
 from torch.utils.data import DataLoader
 
 from src.data.dataset import PROCESSED_DIR, EuroSATDataset, build_transforms
-from src.models.architecture import build_resnet50, count_parameters, extract_features
+from src.models.architecture import (
+    ARCHS,
+    STRATEGIES,
+    build_model,
+    config_name,
+    count_parameters,
+    param_groups,
+    set_train_mode,
+)
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -52,10 +71,17 @@ MODEL_DIR = Path("models")
 METRICS_DIR = Path("metrics")
 
 
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    parser.add_argument("--arch", required=True, choices=ARCHS)
+    parser.add_argument("--strategy", required=True, choices=STRATEGIES)
+    return parser.parse_args(argv)
+
+
 def set_seed(seed):
     random.seed(seed)
     np.random.seed(seed)
-    torch.manual_seed(seed)
+    torch.manual_seed(seed)  # tous les devices, MPS compris
 
 
 def load_params():
@@ -67,86 +93,6 @@ def dataset_version():
     """Hash DVC de data/raw : relie le run MLflow a la version exacte des donnees."""
     with open("data/raw.dvc", "r", encoding="utf-8") as f:
         return yaml.safe_load(f)["outs"][0]["md5"]
-
-
-def make_loader(split, img_size, batch_size):
-    # train=False : pas d'augmentation, les features sont calculees une seule fois.
-    dataset = EuroSATDataset(
-        PROCESSED_DIR / f"{split}.csv", build_transforms(img_size, train=False)
-    )
-    return DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=0)
-
-
-def evaluate_head(head, feats, labels, criterion):
-    head.eval()
-    with torch.no_grad():
-        logits = head(feats)
-        loss = criterion(logits, labels).item()
-    preds = logits.argmax(1)
-    acc = (preds == labels).float().mean().item()
-    f1 = f1_score(labels.numpy(), preds.numpy(), average="macro")
-    return loss, acc, f1
-
-
-def train_head(head, train_feats, train_labels, val_feats, val_labels, cfg, seed):
-    criterion = nn.CrossEntropyLoss()
-    optimizer = torch.optim.Adam(
-        head.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"]
-    )
-    generator = torch.Generator().manual_seed(seed)
-    history, best = [], {"val_f1_macro": -1.0}
-
-    for epoch in range(1, cfg["epochs"] + 1):
-        head.train()
-        order = torch.randperm(len(train_feats), generator=generator)
-        for start in range(0, len(order), cfg["batch_size"]):
-            idx = order[start : start + cfg["batch_size"]]
-            optimizer.zero_grad()
-            loss = criterion(head(train_feats[idx]), train_labels[idx])
-            loss.backward()
-            optimizer.step()
-
-        tr_loss, tr_acc, _ = evaluate_head(head, train_feats, train_labels, criterion)
-        va_loss, va_acc, va_f1 = evaluate_head(head, val_feats, val_labels, criterion)
-        row = {
-            "epoch": epoch,
-            "train_loss": tr_loss,
-            "train_acc": tr_acc,
-            "val_loss": va_loss,
-            "val_acc": va_acc,
-            "val_f1_macro": va_f1,
-        }
-        history.append(row)
-        mlflow.log_metrics({k: v for k, v in row.items() if k != "epoch"}, step=epoch)
-        print(
-            f"[train] epoch {epoch:02d} loss={tr_loss:.4f} "
-            f"val_loss={va_loss:.4f} val_acc={va_acc:.4f} val_f1={va_f1:.4f}"
-        )
-        if va_f1 > best["val_f1_macro"]:
-            best = {
-                **row,
-                "state": {k: v.clone() for k, v in head.state_dict().items()},
-            }
-
-    head.load_state_dict(best.pop("state"))
-    return pd.DataFrame(history), best
-
-
-def plot_history(history, path):
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
-    axes[0].plot(history["epoch"], history["train_loss"], label="train")
-    axes[0].plot(history["epoch"], history["val_loss"], label="val")
-    axes[0].set_title("Cross-entropy loss")
-    axes[1].plot(history["epoch"], history["train_acc"], label="train acc")
-    axes[1].plot(history["epoch"], history["val_acc"], label="val acc")
-    axes[1].plot(history["epoch"], history["val_f1_macro"], label="val F1 macro")
-    axes[1].set_title("Accuracy / F1")
-    for ax in axes:
-        ax.set_xlabel("epoch")
-        ax.legend()
-    fig.tight_layout()
-    fig.savefig(path, dpi=120)
-    plt.close(fig)
 
 
 def detect_device():
@@ -167,68 +113,274 @@ def detect_device():
     return device, name
 
 
-def main():
+def synchronize(device):
+    if device.type == "mps":
+        torch.mps.synchronize()
+    elif device.type == "cuda":
+        torch.cuda.synchronize()
+
+
+class PeakMemory:
+    """Maximum de la memoire device observee apres chaque batch (en octets)."""
+
+    def __init__(self, device):
+        self.device = device
+        self.peak = 0
+
+    def sample(self):
+        if self.device.type == "mps":
+            self.peak = max(self.peak, torch.mps.driver_allocated_memory())
+        elif self.device.type == "cuda":
+            self.peak = max(self.peak, torch.cuda.max_memory_allocated())
+
+    @property
+    def gb(self):
+        return self.peak / 1e9
+
+
+class EarlyStopping:
+    """Arret quand la metrique de validation ne s'ameliore plus pendant `patience`
+    epochs consecutives. Amelioration = strictement superieure au meilleur."""
+
+    def __init__(self, patience):
+        self.patience = patience
+        self.best = -float("inf")
+        self.best_epoch = 0
+        self.bad_epochs = 0
+
+    def step(self, value, epoch):
+        """Retourne True si `value` est le nouveau meilleur."""
+        if value > self.best:
+            self.best, self.best_epoch, self.bad_epochs = value, epoch, 0
+            return True
+        self.bad_epochs += 1
+        return False
+
+    @property
+    def should_stop(self):
+        return self.bad_epochs >= self.patience
+
+
+def make_loader(split, cfg, train, seed):
+    dataset = EuroSATDataset(
+        PROCESSED_DIR / f"{split}.csv",
+        build_transforms(
+            cfg["img_size"], train=train, augmentation=cfg["augmentation"]
+        ),
+    )
+    workers = cfg["num_workers"]
+    return DataLoader(
+        dataset,
+        batch_size=cfg["batch_size"],
+        shuffle=train,
+        num_workers=workers,
+        persistent_workers=workers > 0,
+        generator=torch.Generator().manual_seed(seed) if train else None,
+    )
+
+
+def train_one_epoch(model, loader, optimizer, criterion, device, memory, warmup):
+    """Une passe sur le train. Pertes/accuracy calculees sur les batchs augmentes."""
+    loss_sum, correct, seen = 0.0, 0, 0
+    synchronize(device)
+    t0 = time.perf_counter()
+    t_steady, n_steady = None, 0
+    for i, (images, targets) in enumerate(loader):
+        if i == warmup:
+            synchronize(device)
+            t_steady, n_steady = time.perf_counter(), seen
+        images, targets = images.to(device), targets.to(device)
+        optimizer.zero_grad(set_to_none=True)
+        logits = model(images)
+        loss = criterion(logits, targets)
+        loss.backward()
+        optimizer.step()
+        loss_sum += loss.item() * len(targets)
+        correct += (logits.argmax(1) == targets).sum().item()
+        seen += len(targets)
+        memory.sample()
+    synchronize(device)
+    end = time.perf_counter()
+    steady = (seen - n_steady) / (end - t_steady) if t_steady else seen / (end - t0)
+    return {
+        "train_loss": loss_sum / seen,
+        "train_acc": correct / seen,
+        "train_s": end - t0,
+        "train_img_per_s_steady": steady,
+    }
+
+
+@torch.no_grad()
+def validate(model, loader, criterion, device, memory):
+    model.eval()
+    loss_sum, preds, labels = 0.0, [], []
+    synchronize(device)
+    t0 = time.perf_counter()
+    for images, targets in loader:
+        logits = model(images.to(device))
+        loss_sum += criterion(logits, targets.to(device)).item() * len(targets)
+        preds.append(logits.argmax(1).cpu())
+        labels.append(targets)
+        memory.sample()
+    synchronize(device)
+    y_pred, y_true = torch.cat(preds).numpy(), torch.cat(labels).numpy()
+    return {
+        "val_loss": loss_sum / len(y_true),
+        "val_acc": float((y_pred == y_true).mean()),
+        "val_f1_macro": f1_score(y_true, y_pred, average="macro"),
+        "val_s": time.perf_counter() - t0,
+    }
+
+
+def fit(model, arch, strategy, loaders, cfg, device, memory):
+    """Boucle d'entrainement avec early stopping. Retourne (historique, resume)."""
+    if cfg["optimizer"] != "adamw":
+        raise ValueError(f"Optimiseur non supporte : {cfg['optimizer']} (adamw)")
+    optimizer = torch.optim.AdamW(
+        param_groups(model, arch, strategy, cfg["lr_head"], cfg["lr_backbone"]),
+        weight_decay=cfg["weight_decay"],
+    )
+    criterion = nn.CrossEntropyLoss()
+    stopper = EarlyStopping(cfg["patience"])
+    history, best_state = [], None
+
+    for epoch in range(1, cfg["max_epochs"] + 1):
+        set_train_mode(model, arch, strategy)
+        row = {"epoch": epoch}
+        row.update(
+            train_one_epoch(
+                model,
+                loaders["train"],
+                optimizer,
+                criterion,
+                device,
+                memory,
+                cfg["warmup_batches"],
+            )
+        )
+        row.update(validate(model, loaders["val"], criterion, device, memory))
+        row["epoch_s"] = row["train_s"] + row["val_s"]
+        row["peak_memory_gb"] = memory.gb
+        history.append(row)
+        mlflow.log_metrics({k: v for k, v in row.items() if k != "epoch"}, step=epoch)
+
+        improved = stopper.step(row["val_f1_macro"], epoch)
+        if improved:
+            best_state = copy.deepcopy(
+                {k: v.cpu() for k, v in model.state_dict().items()}
+            )
+        print(
+            f"[train] epoch {epoch:02d} loss={row['train_loss']:.4f} "
+            f"val_loss={row['val_loss']:.4f} val_f1={row['val_f1_macro']:.4f} "
+            f"({row['epoch_s']:.0f} s){' *' if improved else ''}"
+        )
+        if stopper.should_stop:
+            print(
+                f"[train] early stopping : pas de progres depuis {cfg['patience']} ep."
+            )
+            break
+
+    model.load_state_dict(best_state)
+    later = [r["epoch_s"] for r in history[1:]]
+    summary = {
+        "best_epoch": stopper.best_epoch,
+        "stopped_epoch": len(history),
+        "best_val_f1_macro": stopper.best,
+        "best_val_acc": history[stopper.best_epoch - 1]["val_acc"],
+        "epoch1_s_raw": history[0]["epoch_s"],
+        "mean_epoch_s_excl_epoch1": statistics.mean(later) if later else float("nan"),
+        "train_img_per_s_steady_mean": statistics.mean(
+            r["train_img_per_s_steady"] for r in history
+        ),
+        "total_fit_s": sum(r["epoch_s"] for r in history),
+        "peak_memory_gb": memory.gb,
+    }
+    return pd.DataFrame(history), summary
+
+
+def plot_history(history, title, path):
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+    axes[0].plot(history["epoch"], history["train_loss"], label="train (augmente)")
+    axes[0].plot(history["epoch"], history["val_loss"], label="val")
+    axes[0].set_title("Cross-entropy loss")
+    axes[1].plot(history["epoch"], history["train_acc"], label="train acc")
+    axes[1].plot(history["epoch"], history["val_acc"], label="val acc")
+    axes[1].plot(history["epoch"], history["val_f1_macro"], label="val F1 macro")
+    axes[1].set_title("Accuracy / F1")
+    for ax in axes:
+        ax.set_xlabel("epoch")
+        ax.legend()
+    fig.suptitle(title)
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+
+
+def main(argv=None):
+    args = parse_args(argv)
     params = load_params()
     seed, cfg, ml_cfg = params["seed"], params["train"], params["mlflow"]
+    name = config_name(args.arch, args.strategy)
     set_seed(seed)
     device, device_name = detect_device()
 
     with open(PROCESSED_DIR / "split_report.json", "r", encoding="utf-8") as f:
         classes = json.load(f)["classes"]
+    model_dir, metrics_dir = MODEL_DIR / name, METRICS_DIR / name
+    model_dir.mkdir(parents=True, exist_ok=True)
+    metrics_dir.mkdir(parents=True, exist_ok=True)
 
     mlflow.set_tracking_uri(ml_cfg["tracking_uri"])
     mlflow.set_experiment(ml_cfg["experiment"])
-    MODEL_DIR.mkdir(exist_ok=True)
-    METRICS_DIR.mkdir(exist_ok=True)
-
-    with mlflow.start_run(run_name=f"{cfg['model']}-{cfg['strategy']}") as run:
-        model = build_resnet50(len(classes), freeze_backbone=True)
+    with mlflow.start_run(run_name=f"{args.arch}-{args.strategy}") as run:
+        model = build_model(args.arch, args.strategy, len(classes)).to(device)
         total, trainable = count_parameters(model)
+        loaders = {
+            "train": make_loader("train", cfg, train=True, seed=seed),
+            "val": make_loader("val", cfg, train=False, seed=seed),
+        }
 
-        mlflow.log_params({**cfg, "seed": seed, "num_classes": len(classes)})
+        mlflow.log_params({**cfg, "arch": args.arch, "strategy": args.strategy})
+        mlflow.log_params(
+            {
+                "seed": seed,
+                "num_classes": len(classes),
+                "params_total": total,
+                "params_trainable": trainable,
+                "train_images": len(loaders["train"].dataset),
+                "val_images": len(loaders["val"].dataset),
+            }
+        )
         mlflow.log_params(
             {f"subset_{k}": v for k, v in params["prepare"]["subset_per_class"].items()}
         )
-        mlflow.log_params({"params_total": total, "params_trainable": trainable})
         mlflow.set_tags(
             {
+                "config": name,
                 "dataset": "EuroSAT RGB",
                 "dataset_dvc_md5": dataset_version(),
                 "device": device.type,
                 "device_name": device_name,
                 "torch_version": torch.__version__,
+                "memory_measure": "mps driver_allocated_memory, max apres chaque batch",
             }
         )
 
-        t0 = time.perf_counter()
-        train_feats, train_labels = extract_features(
-            model, make_loader("train", cfg["img_size"], cfg["batch_size"]), device
+        memory = PeakMemory(device)
+        history, summary = fit(
+            model, args.arch, args.strategy, loaders, cfg, device, memory
         )
-        val_feats, val_labels = extract_features(
-            model, make_loader("val", cfg["img_size"], cfg["batch_size"]), device
-        )
-        model.cpu()
-        mlflow.log_metric("feature_extraction_s", time.perf_counter() - t0)
-        print(
-            f"[train] features : train {tuple(train_feats.shape)}, "
-            f"val {tuple(val_feats.shape)}"
-        )
+        mlflow.log_metrics(summary)
 
-        t0 = time.perf_counter()
-        history, best = train_head(
-            model.fc, train_feats, train_labels, val_feats, val_labels, cfg, seed
-        )
-        mlflow.log_metric("head_training_s", time.perf_counter() - t0)
-        mlflow.log_metrics({f"best_{k}": v for k, v in best.items()})
-
-        history.to_csv(METRICS_DIR / "train_history.csv", index=False)
-        plot_history(history, METRICS_DIR / "learning_curves.png")
+        history.to_csv(metrics_dir / "train_history.csv", index=False)
+        plot_history(history, name, metrics_dir / "learning_curves.png")
         mlflow.log_artifact(
-            str(METRICS_DIR / "learning_curves.png"), "diagnostic_plots"
+            str(metrics_dir / "learning_curves.png"), "diagnostic_plots"
         )
+        mlflow.log_artifact(str(metrics_dir / "train_history.csv"), "diagnostic_plots")
 
-        model.eval()
-        torch.save(model.state_dict(), MODEL_DIR / "resnet50_linear_probe.pt")
+        model = model.cpu().eval()
+        torch.save(model.state_dict(), model_dir / "model.pt")
         example = torch.zeros(1, 3, cfg["img_size"], cfg["img_size"])
         with torch.no_grad():
             signature = infer_signature(example.numpy(), model(example).numpy())
@@ -236,12 +388,21 @@ def main():
 
         run_info = {
             "run_id": run.info.run_id,
-            "best_epoch": best["epoch"],
+            "arch": args.arch,
+            "strategy": args.strategy,
+            "best_epoch": summary["best_epoch"],
+            "stopped_epoch": summary["stopped_epoch"],
+            "best_val_f1_macro": summary["best_val_f1_macro"],
             "classes": classes,
         }
-        with open(MODEL_DIR / "run_info.json", "w", encoding="utf-8") as f:
+        with open(model_dir / "run_info.json", "w", encoding="utf-8") as f:
             json.dump(run_info, f, indent=2)
-        print(f"[train] run {run.info.run_id} termine (modele logge, non enregistre)")
+        print(
+            f"[train] {name} : best_epoch={summary['best_epoch']} "
+            f"stopped_epoch={summary['stopped_epoch']} "
+            f"best_val_f1={summary['best_val_f1_macro']:.4f} "
+            f"(run {run.info.run_id}, modele logge, non enregistre)"
+        )
 
 
 if __name__ == "__main__":

@@ -1,30 +1,111 @@
 """
-Definition des reseaux. Checkpoint A : baseline CNN ResNet50 pre-entraine ImageNet.
-Le ViT-B/16 (et Swin en extension) sera ajoute ici pour le checkpoint C.
+Definition des reseaux : ResNet50 (baseline CNN) et ViT-B/16, pre-entraines ImageNet.
+
+Deux strategies de transfert, identiques pour les deux architectures :
+  - linear_probe : backbone gele, seule la tete lineaire est entrainee ;
+  - partial      : degel du dernier quart du reseau + tete
+                   (ResNet50 : layer4 + fc ; ViT-B/16 : blocs 10-12 + norme finale
+                   + tete).
+Le backbone degele a son propre learning rate (plus faible que celui de la tete).
 """
 
 import torch
 from torch import nn
-from torchvision.models import ResNet50_Weights, resnet50
+from torchvision.models import ResNet50_Weights, ViT_B_16_Weights, resnet50, vit_b_16
+
+ARCHS = ("resnet50", "vit_b_16")
+STRATEGIES = ("linear_probe", "partial")
+WEIGHTS = {
+    "resnet50": ResNet50_Weights.IMAGENET1K_V2,
+    "vit_b_16": ViT_B_16_Weights.IMAGENET1K_V1,
+}
+# ViT-B/16 a 12 blocs d'encodeur : le dernier quart = 3 blocs (10, 11, 12).
+VIT_PARTIAL_BLOCKS = 3
 
 
-def build_resnet50(num_classes, freeze_backbone=True, pretrained=True):
-    """ResNet50 ImageNet, tete fc (2048 -> 1000) remplacee par 2048 -> num_classes.
+def config_name(arch, strategy):
+    return f"{arch}_{strategy}"
 
-    freeze_backbone=True : linear probe, seuls les poids de `fc` sont entrainables.
-    pretrained=False : poids aleatoires (tests unitaires, evite le telechargement).
-    """
-    model = resnet50(weights=ResNet50_Weights.IMAGENET1K_V2 if pretrained else None)
-    if freeze_backbone:
-        for param in model.parameters():
-            param.requires_grad = False
-    model.fc = nn.Linear(model.fc.in_features, num_classes)
+
+def check_config(arch, strategy):
+    if arch not in ARCHS:
+        raise ValueError(f"Architecture inconnue : {arch} (attendu : {ARCHS})")
+    if strategy not in STRATEGIES:
+        raise ValueError(f"Strategie inconnue : {strategy} (attendu : {STRATEGIES})")
+
+
+def head_modules(model, arch):
+    """Tete de classification (toujours entrainee)."""
+    return [model.fc] if arch == "resnet50" else [model.heads]
+
+
+def unfrozen_backbone_modules(model, arch, strategy):
+    """Partie du backbone degelee (vide en linear probe)."""
+    if strategy == "linear_probe":
+        return []
+    if arch == "resnet50":
+        return [model.layer4]
+    blocks = list(model.encoder.layers)
+    assert len(blocks) == 12, "ViT-B/16 attendu (12 blocs)"
+    return blocks[-VIT_PARTIAL_BLOCKS:] + [model.encoder.ln]
+
+
+def trainable_modules(model, arch, strategy):
+    return head_modules(model, arch) + unfrozen_backbone_modules(model, arch, strategy)
+
+
+def build_model(arch, strategy, num_classes, pretrained=True):
+    """Modele ImageNet, tete remplacee par num_classes sorties, gel applique.
+
+    pretrained=False : poids aleatoires (tests unitaires, evite le telechargement)."""
+    check_config(arch, strategy)
+    weights = WEIGHTS[arch] if pretrained else None
+    if arch == "resnet50":
+        model = resnet50(weights=weights)
+        model.fc = nn.Linear(model.fc.in_features, num_classes)
+    else:
+        model = vit_b_16(weights=weights)
+        model.heads.head = nn.Linear(model.heads.head.in_features, num_classes)
+
+    for param in model.parameters():
+        param.requires_grad = False
+    for module in trainable_modules(model, arch, strategy):
+        for param in module.parameters():
+            param.requires_grad = True
     return model
 
 
-def feature_extractor(model):
-    """Tout le ResNet sauf `fc` : image -> vecteur de 2048 features."""
-    return nn.Sequential(*list(model.children())[:-1], nn.Flatten())
+def param_groups(model, arch, strategy, lr_head, lr_backbone):
+    """Deux groupes de learning rate pour l'optimiseur : tete et backbone degele."""
+    groups = [
+        {
+            "name": "head",
+            "params": [p for m in head_modules(model, arch) for p in m.parameters()],
+            "lr": lr_head,
+        }
+    ]
+    backbone = unfrozen_backbone_modules(model, arch, strategy)
+    if backbone:
+        groups.append(
+            {
+                "name": "backbone",
+                "params": [p for m in backbone for p in m.parameters()],
+                "lr": lr_backbone,
+            }
+        )
+    return groups
+
+
+def set_train_mode(model, arch, strategy):
+    """Mode train sur les seuls modules entraines, eval partout ailleurs.
+
+    Les BatchNorm des couches gelees restent en eval : leurs statistiques ImageNet
+    (running mean/var) ne sont pas modifiees par nos batchs. En degel partiel, les
+    BatchNorm de layer4 sont entrainees normalement."""
+    model.eval()
+    for module in trainable_modules(model, arch, strategy):
+        module.train()
+    return model
 
 
 def count_parameters(model):
@@ -33,13 +114,9 @@ def count_parameters(model):
     return total, trainable
 
 
-@torch.no_grad()
-def extract_features(model, loader, device="cpu"):
-    """Passe le backbone gele une seule fois sur un DataLoader (mode eval).
-    Les features sont renvoyees sur CPU (la tete lineaire y est entrainee)."""
-    extractor = feature_extractor(model).to(device).eval()
-    feats, labels = [], []
-    for images, targets in loader:
-        feats.append(extractor(images.to(device)).cpu())
-        labels.append(targets)
-    return torch.cat(feats), torch.cat(labels)
+def load_trained_model(arch, strategy, num_classes, weights_path):
+    """Recharge un modele entraine (state_dict) sur CPU, en mode eval."""
+    model = build_model(arch, strategy, num_classes, pretrained=False)
+    state = torch.load(weights_path, map_location="cpu", weights_only=True)
+    model.load_state_dict(state)
+    return model.eval()

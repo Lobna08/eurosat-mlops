@@ -1,0 +1,7 @@
+{
+  "registered_model": "EuroSAT-Classifier",
+  "model_version": 1,
+  "stage": "Staging",
+  "run_id": "ec1a9a0768c146db95eb341f4824366e",
+  "config": "resnet50_linear_probe"
+}

@@ -1,0 +1,75 @@
+{
+  "AnnualCrop": {
+    "precision": 0.9640449438202248,
+    "recall": 0.9533333333333334,
+    "f1-score": 0.958659217877095,
+    "support": 450.0
+  },
+  "Forest": {
+    "precision": 0.9845132743362832,
+    "recall": 0.9888888888888889,
+    "f1-score": 0.9866962305986696,
+    "support": 450.0
+  },
+  "HerbaceousVegetation": {
+    "precision": 0.9664429530201343,
+    "recall": 0.96,
+    "f1-score": 0.9632107023411371,
+    "support": 450.0
+  },
+  "Highway": {
+    "precision": 0.9682539682539683,
+    "recall": 0.976,
+    "f1-score": 0.9721115537848606,
+    "support": 375.0
+  },
+  "Industrial": {
+    "precision": 0.989247311827957,
+    "recall": 0.9813333333333333,
+    "f1-score": 0.9852744310575636,
+    "support": 375.0
+  },
+  "Pasture": {
+    "precision": 0.9659863945578231,
+    "recall": 0.9466666666666667,
+    "f1-score": 0.9562289562289562,
+    "support": 300.0
+  },
+  "PermanentCrop": {
+    "precision": 0.937984496124031,
+    "recall": 0.968,
+    "f1-score": 0.952755905511811,
+    "support": 375.0
+  },
+  "Residential": {
+    "precision": 0.9866962305986696,
+    "recall": 0.9888888888888889,
+    "f1-score": 0.9877913429522752,
+    "support": 450.0
+  },
+  "River": {
+    "precision": 0.9655172413793104,
+    "recall": 0.9706666666666667,
+    "f1-score": 0.9680851063829787,
+    "support": 375.0
+  },
+  "SeaLake": {
+    "precision": 1.0,
+    "recall": 0.9933333333333333,
+    "f1-score": 0.9966555183946488,
+    "support": 450.0
+  },
+  "accuracy": 0.9735802469135802,
+  "macro avg": {
+    "precision": 0.9728686813918401,
+    "recall": 0.9727111111111112,
+    "f1-score": 0.9727468965129995,
+    "support": 4050.0
+  },
+  "weighted avg": {
+    "precision": 0.9736878717927686,
+    "recall": 0.9735802469135802,
+    "f1-score": 0.9735949792886083,
+    "support": 4050.0
+  }
+}

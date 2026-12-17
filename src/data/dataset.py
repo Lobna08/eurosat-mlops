@@ -10,7 +10,7 @@ Stage 'prepare' (python src/data/dataset.py) :
 
 Anti-fuite : le split est fait AVANT toute transformation, la normalisation
 utilise les statistiques ImageNet du pre-entrainement (rien n'est calcule sur
-nos donnees), et l'augmentation n'est appliquee qu'a la partition train.
+nos donnees), et l'augmentation (D4) n'est appliquee qu'a la partition train.
 """
 
 import hashlib
@@ -18,6 +18,7 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import torch
 import yaml
 from PIL import Image
 from sklearn.model_selection import train_test_split
@@ -110,13 +111,53 @@ def prepare():
         json.dump(report, f, indent=2)
 
 
-def build_transforms(img_size, train):
-    """Pretraitement compatible ImageNet. Augmentation geometrique en train seulement
-    (une image satellite n'a pas d'orientation canonique)."""
-    steps = [transforms.Resize((img_size, img_size))]
-    if train:
-        steps += [transforms.RandomHorizontalFlip(), transforms.RandomVerticalFlip()]
-    steps += [transforms.ToTensor(), transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD)]
+ROTATIONS = (
+    None,
+    Image.Transpose.ROTATE_90,
+    Image.Transpose.ROTATE_180,
+    Image.Transpose.ROTATE_270,
+)
+
+
+class RandomRot90:
+    """Rotation aleatoire d'un multiple de 90 degres, sans interpolation.
+
+    Tirage avec le generateur de torch (comme les flips de torchvision) : il est
+    fixe par torch.manual_seed et par la graine que le DataLoader donne a chaque
+    worker, donc reproductible."""
+
+    def __call__(self, image):
+        rotation = ROTATIONS[int(torch.randint(len(ROTATIONS), (1,)))]
+        return image if rotation is None else image.transpose(rotation)
+
+
+def build_augmentation(name):
+    """Augmentation de la partition train (figee pour les 4 configurations).
+
+    d4 : groupe diedral du carre = flips horizontal/vertical + rotations de 90 deg.
+    Une vue satellite au nadir n'a pas d'orientation canonique : ces 8
+    transformations preservent l'etiquette et ne font que permuter les pixels
+    (aucune interpolation, aucune couleur modifiee)."""
+    if name == "d4":
+        return [
+            transforms.RandomHorizontalFlip(),
+            transforms.RandomVerticalFlip(),
+            RandomRot90(),
+        ]
+    if name in (None, "none"):
+        return []
+    raise ValueError(f"Augmentation inconnue : {name}")
+
+
+def build_transforms(img_size, train, augmentation="d4"):
+    """Pretraitement compatible ImageNet. Augmentation en train seulement, appliquee
+    sur la tuile 64x64 d'origine avant le redimensionnement (moins couteux)."""
+    steps = build_augmentation(augmentation) if train else []
+    steps += [
+        transforms.Resize((img_size, img_size)),
+        transforms.ToTensor(),
+        transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
+    ]
     return transforms.Compose(steps)
 
 
