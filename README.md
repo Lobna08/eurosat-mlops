@@ -3,14 +3,15 @@
 Classification de l'occupation des sols (EuroSAT RGB, 27 000 images Sentinel-2, 10 classes),
 Axe 4 (Vision Transformers) du projet Deep Learning Avancé & MLOps.
 
-## Installation (Windows, convention des TPs)
+## Installation (macOS / Linux, convention des TPs)
 
-Prérequis : Python 3.11, Poetry ≥ 2, Git.
+Prérequis : Python 3.11 (macOS : `brew install python@3.11`), Poetry ≥ 2, Git. Ne pas utiliser le Python système : toujours passer par `poetry run` ou `.venv/bin/python`.
 
-```powershell
+```zsh
 poetry config virtualenvs.in-project true --local
-poetry env use py -3.11
+poetry env use python3.11
 poetry install
+poetry run python -c "import torch; print(torch.backends.mps.is_available())"  # macOS : doit afficher True
 ```
 
 ## Décisions clés
@@ -22,8 +23,9 @@ poetry install
 
 ## Données (DVC)
 
-```powershell
-poetry run dvc pull                     # récupère data/raw depuis le remote (C:/tmp/dvc_remote_eurosat)
+```zsh
+poetry run dvc pull                     # remote par défaut myremote (local : ~/dvc-storage/dvc_remote_eurosat)
+poetry run dvc pull -r b2               # ou depuis Backblaze B2 (voir ci-dessous)
 # ou, depuis zéro :
 poetry run python -m src.data.download  # télécharge EuroSAT RGB dans data/raw/EuroSAT_RGB
 ```
@@ -153,9 +155,9 @@ Résultats historiques de l'ancien protocole (ResNet50 linear probe sans augment
 
 ## API
 
-```powershell
+```zsh
 cd backend
-..\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Swagger : http://127.0.0.1:8000/docs
@@ -165,8 +167,8 @@ Swagger : http://127.0.0.1:8000/docs
 - `POST /predict` : image → classe prédite, probabilités des 10 classes, latence serveur en ms (400 si le fichier n'est pas une image).
 - `POST /predict/visualize` : image → PNG de la carte d'activation (CAM) de la classe prédite.
 
-```powershell
-curl.exe -X POST http://127.0.0.1:8000/predict -F "file=@data/raw/EuroSAT_RGB/AnnualCrop/AnnualCrop_10.jpg"
+```zsh
+curl -X POST http://127.0.0.1:8000/predict -F "file=@data/raw/EuroSAT_RGB/AnnualCrop/AnnualCrop_10.jpg"
 ```
 
 Par défaut, l'API charge encore le modèle de l'ancien protocole (`models/resnet50.onnx`, ResNet50 linear probe) ; elle sera branchée sur le modèle mis en Production après la comparaison des 4 configurations. Un modèle ResNet50 du nouveau pipeline peut déjà être servi avec `MODEL_PATH=models/<config>/onnx/model.onnx`.
@@ -182,7 +184,7 @@ Sur macOS, ouvrir `127.0.0.1` et non `localhost` : le récepteur AirPlay écoute
 
 ## Qualité
 
-```powershell
+```zsh
 poetry run black --check src tests
 poetry run isort --check-only src tests
 poetry run flake8 src tests
