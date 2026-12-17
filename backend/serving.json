@@ -1,0 +1,51 @@
+{
+  "model_name": "EuroSAT-Classifier",
+  "registry_version": 4,
+  "registry_stage": "Production",
+  "run_id": "b1229c57f0984081a25b88968084a611",
+  "config": "vit_b_16_partial",
+  "architecture": "ViT-B/16 (ImageNet IMAGENET1K_V1), degel partiel (dernier quart + tete)",
+  "model_format": "onnx-int8",
+  "onnx_file": "vit_b_16_partial/onnx/model_int8.onnx",
+  "serving_artifact": "serving/model_int8.onnx",
+  "serving_md5": "02cc61cd71e8ab721301877923d23b53",
+  "classes": [
+    "AnnualCrop",
+    "Forest",
+    "HerbaceousVegetation",
+    "Highway",
+    "Industrial",
+    "Pasture",
+    "PermanentCrop",
+    "Residential",
+    "River",
+    "SeaLake"
+  ],
+  "img_size": 224,
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "test_metrics": {
+    "test_f1_macro": 0.976552,
+    "test_accuracy": 0.977284,
+    "test_images": 4050,
+    "eval_batch_size": 8
+  },
+  "served_metrics": {
+    "test_f1_macro": 0.976031,
+    "test_accuracy": 0.97679,
+    "test_images": 4050,
+    "eval_batch_size": 1
+  },
+  "served_metrics_logged_at": "2026-12-17T21:55:10.033000+00:00",
+  "latency_ms_cpu_b1": 31.695812,
+  "metrics_source": "stage DVC export (metrics/vit_b_16_partial/export.json), ONNX Runtime CPU, Apple M5 (macOS) : F1 et accuracy en batch 8, latence en batch 1",
+  "metrics_logged_at": "2026-12-16T23:28:13.608000+00:00"
+}
