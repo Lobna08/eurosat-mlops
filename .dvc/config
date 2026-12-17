@@ -2,3 +2,6 @@
     remote = myremote
 ['remote "myremote"']
     url = ~/dvc-storage/dvc_remote_eurosat
+['remote "b2"']
+    url = s3://eurosat-dvc-lobna
+    endpointurl = https://s3.eu-central-003.backblazeb2.com
