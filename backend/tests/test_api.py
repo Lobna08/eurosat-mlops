@@ -200,7 +200,9 @@ def test_model_missing_returns_503(dummy_env, tmp_path, restore_state):
     mp, test_client = start(dummy_env | {"SERVING_MANIFEST": str(manifest)})
     try:
         with test_client as unavailable:
-            assert unavailable.get("/health").status_code == 503
+            health = unavailable.get("/health")
+            assert health.status_code == 503
+            assert health.json()["detail"] == "Le modèle n'est pas chargé."
             assert unavailable.get("/model/metadata").status_code == 503
             files = {"file": ("tile.jpg", make_image_bytes(), "image/jpeg")}
             assert unavailable.post("/predict", files=files).status_code == 503

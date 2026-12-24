@@ -109,7 +109,7 @@ def get_service(request: Request) -> InferenceService:
     if service is None or not service.is_ready():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Le modele n'est pas charge.",
+            detail="Le modèle n'est pas chargé.",
         )
     return service
 
