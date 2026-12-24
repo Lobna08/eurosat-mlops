@@ -29,6 +29,10 @@ async function request(path, options = {}) {
     if (response.status === 503) {
       throw new ApiError(detail ?? 'Modèle non chargé côté serveur (503).', 503)
     }
+    if (response.status === 413) {
+      // detail de l'API, ou page HTML du proxy si la limite du proxy est depassee
+      throw new ApiError(detail ?? 'Fichier trop volumineux (max 10 Mo).', 413)
+    }
     if (response.status >= 500 && body === null) {
       // 502/504 du proxy : le backend ne repond pas
       throw new ApiError("API injoignable : vérifiez que le backend est démarré.", null)

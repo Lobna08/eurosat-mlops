@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
+import { formatInt, formatPercent } from '../format.js'
 import { getHealth, getMetadata } from '../services/api.js'
-
-const pct = (x) => `${(x * 100).toFixed(2)} %`
 
 function Row({ label, children }) {
   return (
@@ -80,12 +79,12 @@ export default function ModelInfo() {
             {state.metadata.model_format} · {state.health.providers.join(', ')}
           </Row>
           <Row label="F1 test (mode servi)">
-            {pct(state.metadata.served_metrics.test_f1_macro)}
+            {formatPercent(state.metadata.served_metrics.test_f1_macro)}
           </Row>
           <Row label="Accuracy test (mode servi)">
-            {pct(state.metadata.served_metrics.test_accuracy)}
+            {formatPercent(state.metadata.served_metrics.test_accuracy)}
           </Row>
-          <Row label="Images de test">{state.metadata.served_metrics.test_images}</Row>
+          <Row label="Images de test">{formatInt(state.metadata.served_metrics.test_images)}</Row>
           <Row label="Intégrité (MD5)">
             {state.health.md5_verified ? 'vérifiée' : 'non vérifiée'}
           </Row>

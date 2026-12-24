@@ -1,3 +1,4 @@
+import Classifier from './components/Classifier.jsx'
 import InputNotice from './components/InputNotice.jsx'
 import ModelInfo from './components/ModelInfo.jsx'
 
@@ -13,9 +14,7 @@ export default function App() {
       </header>
       <InputNotice />
       <div className="grid gap-6 md:grid-cols-[2fr_1fr]">
-        <section className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-500">
-          Zone d&apos;import et galerie d&apos;exemples : étapes 2 et 3.
-        </section>
+        <Classifier />
         <ModelInfo />
       </div>
     </div>
