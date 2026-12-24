@@ -3,6 +3,42 @@
 Classification de l'occupation des sols (EuroSAT RGB, 27 000 images Sentinel-2, 10 classes),
 Axe 4 (Vision Transformers) du projet Deep Learning Avancé & MLOps.
 
+## Démarrage rapide (Docker)
+
+L'interface (React, servie par nginx) et l'API (FastAPI + ONNX Runtime CPU) démarrent avec `docker compose`. Le modèle n'est **pas** dans Git ni dans les images : c'est une sortie DVC, à récupérer avant le premier lancement.
+
+**Prérequis :** Docker (Desktop sur macOS) avec Compose v2, Git, Python 3.11 et Poetry ≥ 2 (pour `dvc pull`), et un accès au remote DVC :
+- `myremote`, le remote par défaut, est un **dossier local de mon Mac** (`~/dvc-storage/dvc_remote_eurosat`) ; il n'existe sur aucune autre machine ;
+- sur une autre machine, il faut le remote **`b2`** (Backblaze B2) et ses clés, à demander au propriétaire du dépôt et à configurer comme dans la section [Remote Backblaze B2](#remote-backblaze-b2-b2). Ajouter alors `-r b2` à la commande `dvc pull`.
+
+```zsh
+git clone https://github.com/Lobna08/eurosat-mlops.git
+cd eurosat-mlops
+poetry config virtualenvs.in-project true --local
+poetry env use python3.11
+poetry install
+poetry run dvc pull models/vit_b_16_partial/onnx   # seul le modèle servi (411 Mo), pas les 2,2 Go de models/
+docker compose up --build
+```
+
+- Interface : http://localhost:8080
+- API (Swagger) : http://localhost:8000/docs
+- Arrêt : `docker compose down`
+
+Le frontend appelle l'API par l'URL relative `/api`, que nginx relaie au service `api` en retirant le préfixe. Le dossier `./models` est monté en lecture seule sur `/models` dans le conteneur `api`. Un autre dossier peut être monté avec la variable `MODEL_HOST_DIR`, par exemple `MODEL_HOST_DIR=/chemin/vers/models docker compose up`.
+
+**Si `dvc pull` n'a pas été fait :** les deux conteneurs démarrent. L'API répond `503` (« Le modèle n'est pas chargé. »), message affiché par l'interface dans l'encadré « Modèle servi » et à chaque classification. `docker compose ps` montre l'API `unhealthy` après environ 1 min 30 (3 sondes `/health` échouées à 30 s d'intervalle). Faire le `dvc pull`, puis `docker compose restart api`.
+
+**Si le modèle ne correspond pas au MD5 de `backend/serving.json` :** l'API refuse de démarrer. `docker compose logs api` affiche `ModelIntegrityError` avec les deux MD5. Le conteneur est relancé 3 fois au plus (`restart: on-failure:3`), puis reste arrêté ; l'interface affiche « API injoignable ».
+
+**Choix de docker-compose et écarts avec le TP4 :**
+- `restart: on-failure:3` pour l'API, au lieu de `unless-stopped` : un modèle non conforme ferait sinon redémarrer l'API en boucle. Le frontend garde `unless-stopped`.
+- `depends_on: condition: service_started` et non `service_healthy` : sans modèle, l'API est `unhealthy` ; le frontend doit quand même démarrer pour afficher le 503.
+- Modèle monté en volume au lieu de `COPY models/` dans l'image : il est versionné par DVC, jamais par Git.
+- Dockerfiles multi-stage (backend : venv puis runtime ; frontend : build Node 26 puis nginx). Le TP4 n'a qu'un seul stage et pas de frontend.
+- Pas de clé `version:` (obsolète avec Compose v2) ni de `container_name` fixe.
+- Le healthcheck reste `curl -f http://localhost:8000/health`, comme au TP4. curl n'est pas dans `python:3.11-slim` : il est installé par `backend/Dockerfile`.
+
 ## Installation (macOS / Linux, convention des TPs)
 
 Prérequis : Python 3.11 (macOS : `brew install python@3.11`), Poetry ≥ 2, Git. Ne pas utiliser le Python système : toujours passer par `poetry run` ou `.venv/bin/python`.
@@ -176,7 +212,7 @@ Swagger : http://127.0.0.1:8000/docs
 curl -X POST http://127.0.0.1:8000/predict -F "file=@data/raw/EuroSAT_RGB/AnnualCrop/AnnualCrop_10.jpg"
 ```
 
-Image Docker (inférence CPU) : `docker build -t eurosat-api backend && docker run -p 8000:8000 -v "$PWD/models:/models:ro" eurosat-api`.
+Image Docker seule (inférence CPU) : `docker build -t eurosat-api backend && docker run -p 8000:8000 -v "$PWD/models:/models:ro" eurosat-api`. Avec le frontend : voir [Démarrage rapide (Docker)](#démarrage-rapide-docker).
 
 **Prétraitement :** la référence est `build_transforms(train=False)` (`src/data/dataset.py`, torchvision), utilisée par `evaluate` et `export`. L'API n'embarque pas torch : elle en garde une réimplémentation NumPy/PIL (`backend/app/inference.py`). C'est une duplication assumée, dont l'équivalence est testée de deux façons. D'abord, les tenseurs sont identiques sur les 4 050 images du test (`tests/test_export.py`). Ensuite, de bout en bout, la chaîne de l'API redonne exactement la F1 et l'accuracy du stage `export` (`tests/test_serving.py`).
 
