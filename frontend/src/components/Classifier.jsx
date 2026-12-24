@@ -3,6 +3,7 @@ import { labelFr } from '../classLabels.js'
 import { formatKo, formatPercent } from '../format.js'
 import { predict } from '../services/api.js'
 import DropZone from './DropZone.jsx'
+import ExampleGallery from './ExampleGallery.jsx'
 import LatencyBadge from './LatencyBadge.jsx'
 import ProbabilityBars from './ProbabilityBars.jsx'
 
@@ -20,6 +21,8 @@ function Spinner() {
 // Parcours complet : choix de l'image -> apercu -> classification -> resultat.
 export default function Classifier() {
   const [file, setFile] = useState(null)
+  // Vraie classe, connue seulement pour une image de la galerie (split TEST)
+  const [trueLabel, setTrueLabel] = useState(null)
   const [previewUrl, setPreviewUrl] = useState(null)
   const [run, setRun] = useState(IDLE)
   // Identifiant de la requete en cours : une reponse dont l'identifiant n'est
@@ -32,9 +35,10 @@ export default function Classifier() {
     return () => URL.revokeObjectURL(previewUrl)
   }, [previewUrl])
 
-  const selectFile = (newFile) => {
+  const selectFile = (newFile, label = null) => {
     requestId.current += 1
     setFile(newFile)
+    setTrueLabel(label)
     setPreviewUrl(newFile ? URL.createObjectURL(newFile) : null)
     setRun(IDLE)
   }
@@ -44,11 +48,12 @@ export default function Classifier() {
     setRun({ status: 'error', result: null, error: message })
   }
 
-  const classify = async () => {
+  // Chemin unique vers /predict, pour l'upload comme pour la galerie.
+  const classify = async (target = file) => {
     const id = ++requestId.current
     setRun({ status: 'loading', result: null, error: null })
     try {
-      const result = await predict(file)
+      const result = await predict(target)
       if (id === requestId.current) setRun({ status: 'done', result, error: null })
     } catch (error) {
       if (id === requestId.current) {
@@ -57,14 +62,23 @@ export default function Classifier() {
     }
   }
 
+  // Galerie : meme selection que l'upload, puis classification immediate.
+  const pickExample = (exampleFile, label) => {
+    selectFile(exampleFile, label)
+    classify(exampleFile)
+  }
+
   const loading = run.status === 'loading'
   const result = run.result
+  const correct = result && trueLabel ? result.predicted_class === trueLabel : null
 
   return (
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="text-lg font-semibold">Image à classer</h2>
 
       {!file && <DropZone onFileSelected={selectFile} onRejected={reject} />}
+
+      <ExampleGallery onPick={pickExample} disabled={loading} />
 
       {file && (
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
@@ -80,7 +94,7 @@ export default function Classifier() {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={classify}
+                onClick={() => classify()}
                 disabled={loading}
                 className="inline-flex items-center gap-2 rounded-md bg-sky-600 px-4 py-2 font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
@@ -113,6 +127,16 @@ export default function Classifier() {
             <p className="text-sm text-slate-500">
               {result.predicted_class} · confiance {formatPercent(result.confidence)}
             </p>
+            {trueLabel && (
+              <p
+                className={`mt-2 inline-block rounded-md px-3 py-1 text-sm font-medium ${
+                  correct ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'
+                }`}
+              >
+                Vraie classe : {labelFr(trueLabel)} ({trueLabel}) —{' '}
+                {correct ? 'prédiction correcte' : 'erreur du modèle'}
+              </p>
+            )}
           </div>
           <ProbabilityBars
             probabilities={result.probabilities}

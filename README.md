@@ -184,6 +184,26 @@ Image Docker (inférence CPU) : `docker build -t eurosat-api backend && docker r
 
 Après une promotion : `poetry run python src/models/measure_serving.py`, puis `poetry run python src/models/serving_manifest.py`, puis commit de `backend/serving.json`.
 
+## Frontend (React + Vite)
+
+Interface en français (Tailwind CSS). Deux modes d'entrée : **glisser-déposer** (ou bouton « Choisir une image », utilisable au clavier) et **galerie d'exemples**. La webcam est volontairement écartée : elle n'a pas de sens pour de l'imagerie satellite Sentinel-2. Le frontend appelle toujours l'API via l'URL relative `/api` : en dev, le proxy Vite la relaie vers `127.0.0.1:8000`. La validation des fichiers reste du ressort de l'API (400, 413, 503).
+
+```zsh
+# API démarrée au préalable (section API)
+cd frontend
+npm install          # première fois
+npm run dev          # http://localhost:5173
+npm run lint         # ESLint, 0 avertissement toléré
+```
+
+### Galerie d'exemples
+
+- **Contenu :** 10 images, une par classe, tirées du **split test** par `src/data/make_gallery.py` (`DataFrame.sample(n=1, random_state=42)` par classe). La règle est fixée sans regarder les prédictions : une image mal classée resterait dans la galerie. Le script vérifie par MD5 qu'aucune image n'est dans train ou val. Il écrit les images dans `frontend/public/examples/` et le manifeste (fichier, vraie classe, chemin d'origine, MD5) dans `frontend/src/examples.json`. L'interface affiche la vraie classe à côté de la prédiction.
+- **Pourquoi dans Git et pas dans DVC :** ces fichiers font partie du code source du frontend. Ils doivent être présents pour `npm run build` et la construction de l'image Docker, y compris en CI, qui n'a pas accès au remote DVC. Ils sont petits (10 fichiers, **34 537 octets** au total) et ne changent que si le split change. Le dataset complet reste versionné par DVC et n'est jamais dans Git.
+- **Licence :** EuroSAT (Helber, Bischke, Dengel, Borth) est distribué sous **licence MIT** par ses auteurs ([GitHub phelber/EuroSAT](https://github.com/phelber/EuroSAT), [Zenodo, DOI 10.5281/zenodo.7711810](https://zenodo.org/records/7711810)). Nos données viennent du miroir [torchgeo/eurosat](https://huggingface.co/datasets/torchgeo/eurosat) (licence MIT, « redistributed without modification » depuis le dépôt des auteurs), à un commit figé dans `src/data/download.py`. Les images sont issues de Sentinel-2 : les *Copernicus Sentinel Data Terms and Conditions* s'appliquent aussi (rappel des auteurs). Les auteurs demandent de citer :
+  - P. Helber, B. Bischke, A. Dengel, D. Borth. *EuroSAT: A Novel Dataset and Deep Learning Benchmark for Land Use and Land Cover Classification.* IEEE JSTARS, 2019.
+  - P. Helber, B. Bischke, A. Dengel, D. Borth. *Introducing EuroSAT: A Novel Dataset and Deep Learning Benchmark for Land Use and Land Cover Classification.* IGARSS 2018, p. 204-207.
+
 ## Suivi des expériences (MLflow)
 
 ```bash
@@ -207,6 +227,7 @@ poetry run pytest -v
 ```
 src/data/dataset.py            split stratifié (stage prepare), augmentation D4, Dataset PyTorch
 src/data/download.py           téléchargement unique du dataset brut
+src/data/make_gallery.py       galerie du frontend : 1 image du test par classe (seed 42)
 src/models/architecture.py     ResNet50 / ViT-B/16, gel et dégel partiel, groupes de LR
 src/models/train.py            entraînement + early stopping + tracking MLflow
 src/models/evaluate.py         métriques sur le test isolé + version du Registry (Staging)
