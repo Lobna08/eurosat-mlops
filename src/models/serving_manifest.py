@@ -31,6 +31,19 @@ MODEL_DIR = Path("models")
 METRICS_DIR = Path("metrics")
 OUTPUT = Path("backend/serving.json")
 
+# Libelles affiches par l'API et le frontend. model_metadata.json (sortie du
+# stage DVC export) les ecrit sans accents ; on les corrige ici plutot que dans
+# export_onnx.py, pour ne pas invalider le stage export (dvc.lock).
+DISPLAY_LABELS = {
+    "degel partiel (dernier quart + tete)": "dégel partiel (dernier quart + tête)",
+}
+
+
+def display_label(text):
+    for ascii_text, accented in DISPLAY_LABELS.items():
+        text = text.replace(ascii_text, accented)
+    return text
+
 
 def file_md5(path, chunk_size=1 << 20):
     digest = hashlib.md5()
@@ -87,7 +100,7 @@ def build_manifest(client, registered_model, eval_batch_size):
         "registry_stage": version.current_stage,
         "run_id": version.run_id,
         "config": config,
-        "architecture": metadata["architecture"],
+        "architecture": display_label(metadata["architecture"]),
         "model_format": f"onnx-{fmt}",
         "onnx_file": f"{config}/onnx/{onnx_name}",
         "serving_artifact": tags["serving_artifact"],
@@ -135,7 +148,7 @@ def main():
         MlflowClient(), ml_cfg["registered_model"], params["export"]["eval_batch_size"]
     )
     with open(OUTPUT, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
+        json.dump(manifest, f, indent=2, ensure_ascii=False)
         f.write("\n")
     print(
         f"[serving] {OUTPUT} : {manifest['model_name']} v"

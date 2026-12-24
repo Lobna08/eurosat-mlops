@@ -73,8 +73,8 @@ class ModelMetadataResponse(BaseModel):
                 "registry_stage": "Production",
                 "run_id": "b1229c57f0984081a25b88968084a611",
                 "config": "vit_b_16_partial",
-                "architecture": "ViT-B/16 (ImageNet IMAGENET1K_V1), degel partiel "
-                "(dernier quart + tete)",
+                "architecture": "ViT-B/16 (ImageNet IMAGENET1K_V1), dégel partiel "
+                "(dernier quart + tête)",
                 "model_format": "onnx-int8",
                 "model_file": "model_int8.onnx",
                 "serving_artifact": "serving/model_int8.onnx",
