@@ -1,10 +1,19 @@
 """
-API FastAPI d'inference EuroSAT (ONNX Runtime, sans PyTorch).
+API FastAPI d'inference EuroSAT (ONNX Runtime CPU, sans PyTorch).
 
-Le modele est charge une seule fois au demarrage (lifespan). Les chemins
-viennent de variables d'environnement : aucune dependance a mlflow.db ou a
-DVC au runtime, les metadonnees du Registry sont figees par le stage export.
-Si le chargement echoue, l'API demarre quand meme et repond 503.
+Modele servi : EuroSAT-Classifier en Production dans le Model Registry
+(ViT-B/16, degel partiel, ONNX INT8), decrit par backend/serving.json.
+
+Cycle de vie (lifespan, convention TP4) : le modele est charge une seule fois
+au demarrage.
+  - .onnx absent (models/ non monte, ex. CI sans DVC) : l'API demarre et
+    repond 503 ;
+  - .onnx present mais MD5 different de serving_md5 : l'API REFUSE de
+    demarrer (ModelIntegrityError), pour ne jamais servir un modele qui
+    n'est pas celui du Registry.
+
+Chemins : SERVING_MANIFEST (defaut backend/serving.json) et MODEL_DIR (defaut
+models/ a la racine du depot ; /models dans Docker).
 """
 
 import os
@@ -16,9 +25,8 @@ import onnxruntime as ort
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
 
-from app.inference import InferenceService, InvalidImageError
+from app.inference import InferenceService, InvalidImageError, load_manifest
 from app.schemas import (
     ErrorResponse,
     HealthResponse,
@@ -26,35 +34,34 @@ from app.schemas import (
     PredictionResponse,
 )
 
-REPO_DIR = Path(__file__).resolve().parents[2]
-DEFAULT_MODEL_DIR = REPO_DIR / "models"
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+REPO_DIR = BACKEND_DIR.parent
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 def settings():
     """Lu au demarrage (et non a l'import) pour que les tests puissent le changer."""
-    model_path = Path(os.getenv("MODEL_PATH", str(DEFAULT_MODEL_DIR / "resnet50.onnx")))
-    return {
-        "model_path": model_path,
-        "metadata_path": Path(
-            os.getenv("METADATA_PATH", str(model_path.parent / "model_metadata.json"))
-        ),
-        "cam_weights_path": Path(
-            os.getenv("CAM_WEIGHTS_PATH", str(model_path.parent / "fc_weights.npz"))
-        ),
-    }
+    manifest_path = Path(
+        os.getenv("SERVING_MANIFEST", str(BACKEND_DIR / "serving.json"))
+    )
+    model_dir = Path(os.getenv("MODEL_DIR", str(REPO_DIR / "models")))
+    manifest = load_manifest(manifest_path)
+    return {"model_path": model_dir / manifest["onnx_file"], "manifest": manifest}
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Cycle de vie : chargement unique du modele au demarrage."""
+    """Cycle de vie : chargement unique et verifie du modele au demarrage."""
     print("[INIT] Chargement du modele ONNX...")
+    config = settings()
     try:
-        app.state.service = InferenceService(**settings())
-        print(f"[OK] Modele charge : {app.state.service.version}")
-    except Exception as exc:  # l'API reste joignable et repond 503
+        app.state.service = InferenceService(**config)
+        print(f"[OK] Modele charge : {app.state.service.version} (MD5 verifie)")
+    except FileNotFoundError as exc:  # l'API reste joignable et repond 503
         app.state.service = None
         print(f"[ERREUR] Modele non charge : {exc}")
+    # ModelIntegrityError (MD5) et toute autre erreur se propagent :
+    # l'API ne demarre pas.
     yield
     print("[SHUTDOWN] Liberation des ressources.")
     app.state.service = None
@@ -64,14 +71,18 @@ app = FastAPI(
     title="EuroSAT Inference API",
     description="""
 ## Classification d'occupation des sols (EuroSAT RGB, 10 classes)
-Inference ONNX Runtime sur CPU d'un ResNet50 (linear probe) suivi dans MLflow.
+Inference ONNX Runtime (CPU) du modele en Production dans le Model Registry
+MLflow : ViT-B/16, degel partiel, quantifie en INT8. Le MD5 du modele est
+verifie au demarrage.
 
-* **/health** : sonde de sante (modele charge, version, GPU)
-* **/model/metadata** : nom, architecture, version du Registry, classes, metriques test
-* **/predict** : image -> classe + probabilites des 10 classes + latence serveur
-* **/predict/visualize** : image -> PNG de la carte d'activation (CAM) superposee
+* **/health** : sonde de sante (modele charge, MD5 verifie, version, GPU)
+* **/model/metadata** : version du Registry, run MLflow, MD5, classes,
+  F1 du format servi (stage export en batch 8, et mode servi en batch 1), latence
+* **/predict** : image -> classe + probabilites des 10 classes + latences (ms)
+
+`/predict/visualize` (Attention Rollout) est temporairement retire.
 """,
-    version="0.2.0",
+    version="0.3.0",
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",
@@ -82,13 +93,13 @@ app.add_middleware(
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Predicted-Class", "X-Server-Latency-Ms"],
 )
 
 ERRORS_503 = {503: {"model": ErrorResponse, "description": "Modele non charge"}}
 ERRORS_IMAGE = {
-    400: {"model": ErrorResponse, "description": "Fichier qui n'est pas une image"},
+    400: {"model": ErrorResponse, "description": "Fichier vide ou non image"},
     413: {"model": ErrorResponse, "description": "Fichier de plus de 10 Mo"},
+    500: {"model": ErrorResponse, "description": "Erreur d'inference inattendue"},
     **ERRORS_503,
 }
 
@@ -98,7 +109,7 @@ def get_service(request: Request) -> InferenceService:
     if service is None or not service.is_ready():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Le modele n'est pas charge.",
+            detail="Le modèle n'est pas chargé.",
         )
     return service
 
@@ -125,14 +136,14 @@ async def read_upload(file: UploadFile) -> bytes:
 async def health(request: Request):
     """Verifie que l'API repond et que le modele ONNX est charge (sinon 503)."""
     service = get_service(request)
-    providers = service.session.get_providers()
     return HealthResponse(
         status="healthy",
         model_loaded=True,
+        md5_verified=service.md5_verified,
         model_version=service.version,
         model_file=service.model_path.name,
         gpu_available="CUDAExecutionProvider" in ort.get_available_providers(),
-        providers=providers,
+        providers=service.session.get_providers(),
         timestamp=datetime.now(timezone.utc).isoformat(),
     )
 
@@ -142,22 +153,32 @@ async def health(request: Request):
     response_model=ModelMetadataResponse,
     responses=ERRORS_503,
     tags=["Gouvernance & Metadonnees"],
-    summary="Metadonnees et metriques du modele",
+    summary="Metadonnees et metriques du modele servi",
 )
 async def model_metadata(request: Request):
-    """Nom, architecture, version du Registry, classes et metriques sur le test."""
+    """Version du Registry, run MLflow, MD5, classes, F1 et latence du format
+    servi (mesures du stage DVC export)."""
     service = get_service(request)
-    meta = service.metadata
+    m = service.manifest
     return ModelMetadataResponse(
-        model_name=meta["model_name"],
-        architecture=meta["architecture"],
-        registry_version=meta["registry_version"],
-        registry_stage=meta["registry_stage"],
-        run_id=meta["run_id"],
-        classes=meta["classes"],
-        test_metrics=meta["test_metrics"],
-        img_size=meta["img_size"],
+        model_name=m["model_name"],
+        registry_version=m["registry_version"],
+        registry_stage=m["registry_stage"],
+        run_id=m["run_id"],
+        config=m["config"],
+        architecture=m["architecture"],
+        model_format=m["model_format"],
         model_file=service.model_path.name,
+        serving_artifact=m["serving_artifact"],
+        serving_md5=m["serving_md5"],
+        classes=m["classes"],
+        img_size=m["img_size"],
+        test_metrics=m["test_metrics"],
+        served_metrics=m["served_metrics"],
+        served_metrics_logged_at=m["served_metrics_logged_at"],
+        latency_ms_cpu_b1=m["latency_ms_cpu_b1"],
+        metrics_source=m["metrics_source"],
+        metrics_logged_at=m["metrics_logged_at"],
     )
 
 
@@ -170,7 +191,7 @@ async def model_metadata(request: Request):
 )
 async def predict(request: Request, file: UploadFile = File(...)):
     """Recoit une image (JPEG, PNG...), renvoie la classe predite, les
-    probabilites des 10 classes et la latence serveur en ms."""
+    probabilites des 10 classes et les latences serveur en ms."""
     service = get_service(request)
     data = await read_upload(file)
     try:
@@ -178,37 +199,9 @@ async def predict(request: Request, file: UploadFile = File(...)):
         result = await run_in_threadpool(service.predict, data)
     except InvalidImageError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except Exception as exc:  # convention TP4 : erreur d'inference -> 500
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Erreur d'inference : {exc}",
+        ) from exc
     return PredictionResponse(**result)
-
-
-@app.post(
-    "/predict/visualize",
-    response_class=Response,
-    responses={
-        200: {
-            "content": {"image/png": {}},
-            "description": "Image annotee : CAM de la classe predite superposee",
-        },
-        **ERRORS_IMAGE,
-    },
-    tags=["Inference"],
-    summary="Carte d'activation (CAM) de la classe predite",
-)
-async def predict_visualize(request: Request, file: UploadFile = File(...)):
-    """Renvoie un PNG : l'image avec la carte d'activation de la classe predite
-    (rouge = zones qui augmentent le plus son score). Classe et latence serveur
-    dans les en-tetes X-Predicted-Class et X-Server-Latency-Ms."""
-    service = get_service(request)
-    data = await read_upload(file)
-    try:
-        png, label, latency_ms = await run_in_threadpool(service.visualize, data)
-    except InvalidImageError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    return Response(
-        content=png,
-        media_type="image/png",
-        headers={
-            "X-Predicted-Class": label,
-            "X-Server-Latency-Ms": f"{latency_ms:.2f}",
-        },
-    )

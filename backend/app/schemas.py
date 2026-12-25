@@ -20,6 +20,8 @@ EXAMPLE_CLASSES = [
     "River",
     "SeaLake",
 ]
+EXAMPLE_VERSION = "EuroSAT-Classifier v4 (Production)"
+EXAMPLE_MD5 = "02cc61cd71e8ab721301877923d23b53"
 
 
 class HealthResponse(BaseModel):
@@ -29,15 +31,34 @@ class HealthResponse(BaseModel):
 
     status: str = Field(..., description="'healthy' si le modele est charge")
     model_loaded: bool = Field(..., description="Session ONNX Runtime prete")
+    md5_verified: bool = Field(
+        ..., description="MD5 du .onnx conforme a serving_md5 (backend/serving.json)"
+    )
     model_version: str = Field(
         ..., description="Modele du Registry MLflow, version et stage"
     )
-    model_file: str = Field(..., description="Fichier ONNX servi (FP32 ou INT8)")
+    model_file: str = Field(..., description="Fichier ONNX servi")
     gpu_available: bool = Field(
-        ..., description="Execution provider CUDA disponible dans ONNX Runtime"
+        ...,
+        description="Execution provider CUDA disponible dans ONNX Runtime "
+        "(false attendu : inference CPU)",
     )
     providers: List[str] = Field(..., description="Execution providers utilises")
     timestamp: str = Field(..., description="Horodatage UTC ISO 8601")
+
+
+class EvalMetrics(BaseModel):
+    """Metriques du format servi sur le test isole, pour une taille de batch."""
+
+    test_f1_macro: float = Field(..., ge=0.0, le=1.0, description="F1 macro")
+    test_accuracy: float = Field(..., ge=0.0, le=1.0, description="Accuracy")
+    test_images: int = Field(..., gt=0, description="Nombre d'images du test")
+    eval_batch_size: int = Field(
+        ...,
+        gt=0,
+        description="Taille de batch de la mesure (INT8 dynamique : la F1 en "
+        "depend legerement)",
+    )
 
 
 class ModelMetadataResponse(BaseModel):
@@ -47,32 +68,77 @@ class ModelMetadataResponse(BaseModel):
         protected_namespaces=(),
         json_schema_extra={
             "example": {
-                "model_name": "EuroSAT-ResNet50",
-                "architecture": "ResNet50 (ImageNet IMAGENET1K_V2), linear probe",
-                "registry_version": 2,
-                "registry_stage": "Staging",
-                "run_id": "3c0522e9491d4c19a541fb702346b18f",
+                "model_name": "EuroSAT-Classifier",
+                "registry_version": 4,
+                "registry_stage": "Production",
+                "run_id": "b1229c57f0984081a25b88968084a611",
+                "config": "vit_b_16_partial",
+                "architecture": "ViT-B/16 (ImageNet IMAGENET1K_V1), dégel partiel "
+                "(dernier quart + tête)",
+                "model_format": "onnx-int8",
+                "model_file": "model_int8.onnx",
+                "serving_artifact": "serving/model_int8.onnx",
+                "serving_md5": EXAMPLE_MD5,
                 "classes": EXAMPLE_CLASSES,
-                "test_metrics": {"test_accuracy": 0.9662, "test_f1_macro": 0.9651},
                 "img_size": 224,
-                "model_file": "resnet50.onnx",
+                "test_metrics": {
+                    "test_f1_macro": 0.976552,
+                    "test_accuracy": 0.977284,
+                    "test_images": 4050,
+                    "eval_batch_size": 8,
+                },
+                "served_metrics": {
+                    "test_f1_macro": 0.976031,
+                    "test_accuracy": 0.97679,
+                    "test_images": 4050,
+                    "eval_batch_size": 1,
+                },
+                "served_metrics_logged_at": "2026-12-17T21:55:10.033000+00:00",
+                "latency_ms_cpu_b1": 31.695812,
+                "metrics_source": "stage DVC export "
+                "(metrics/vit_b_16_partial/export.json), ONNX Runtime CPU, "
+                "Apple M5 (macOS) : F1 et accuracy en batch 8, latence en batch 1",
+                "metrics_logged_at": "2026-12-16T23:28:13.608000+00:00",
             }
         },
     )
 
     model_name: str = Field(..., description="Nom dans le Model Registry MLflow")
-    architecture: str = Field(..., description="Reseau et strategie d'entrainement")
     registry_version: int = Field(..., ge=1, description="Version du Registry")
-    registry_stage: str = Field(..., description="Stage MLflow (Staging, Production)")
+    registry_stage: str = Field(..., description="Stage MLflow (Production)")
     run_id: str = Field(..., description="Run MLflow d'entrainement et d'evaluation")
+    config: str = Field(..., description="Configuration du protocole (arch_strategie)")
+    architecture: str = Field(..., description="Reseau et strategie d'entrainement")
+    model_format: str = Field(..., description="Format servi (onnx-fp32, onnx-int8)")
+    model_file: str = Field(..., description="Fichier ONNX servi")
+    serving_artifact: str = Field(
+        ..., description="Chemin de l'ONNX servi dans les artefacts du run MLflow"
+    )
+    serving_md5: str = Field(
+        ..., min_length=32, max_length=32, description="MD5 attendu du .onnx servi"
+    )
     classes: List[str] = Field(
         ..., min_length=10, max_length=10, description="Les 10 classes EuroSAT"
     )
-    test_metrics: Dict[str, float] = Field(
-        ..., description="Metriques sur le test isole (4 050 images)"
-    )
     img_size: int = Field(..., gt=0, description="Taille d'entree du reseau (pixels)")
-    model_file: str = Field(..., description="Fichier ONNX servi")
+    test_metrics: EvalMetrics = Field(
+        ..., description="Stage DVC export : test isole, batch 8"
+    )
+    served_metrics: EvalMetrics = Field(
+        ...,
+        description="Mode servi par l'API (batch 1, une image par requete) : "
+        "meme test, meme modele",
+    )
+    served_metrics_logged_at: str = Field(
+        ..., description="Date de log des metriques batch 1 dans MLflow (UTC)"
+    )
+    latency_ms_cpu_b1: float = Field(
+        ..., gt=0.0, description="Latence ONNX Runtime CPU, batch 1 (ms)"
+    )
+    metrics_source: str = Field(..., description="Origine et conditions de mesure")
+    metrics_logged_at: str = Field(
+        ..., description="Date de log des metriques dans MLflow (UTC, ISO 8601)"
+    )
 
 
 class PredictionResponse(BaseModel):
@@ -86,9 +152,9 @@ class PredictionResponse(BaseModel):
                 "confidence": 0.9876,
                 "probabilities": {c: 0.0014 for c in EXAMPLE_CLASSES}
                 | {"Forest": 0.9876},
-                "inference_ms": 52.3,
-                "server_latency_ms": 55.1,
-                "model_version": "EuroSAT-ResNet50 v2 (Staging)",
+                "inference_ms": 31.2,
+                "server_latency_ms": 33.5,
+                "model_version": EXAMPLE_VERSION,
             }
         },
     )
@@ -112,6 +178,6 @@ class PredictionResponse(BaseModel):
 
 
 class ErrorResponse(BaseModel):
-    """Format des erreurs HTTP (400, 413, 503)."""
+    """Format des erreurs HTTP (400, 413, 500, 503)."""
 
     detail: str = Field(..., description="Message d'erreur")

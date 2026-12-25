@@ -3,6 +3,42 @@
 Classification de l'occupation des sols (EuroSAT RGB, 27 000 images Sentinel-2, 10 classes),
 Axe 4 (Vision Transformers) du projet Deep Learning Avancé & MLOps.
 
+## Démarrage rapide (Docker)
+
+L'interface (React, servie par nginx) et l'API (FastAPI + ONNX Runtime CPU) démarrent avec `docker compose`. Le modèle n'est **pas** dans Git ni dans les images : c'est une sortie DVC, à récupérer avant le premier lancement.
+
+**Prérequis :** Docker (Desktop sur macOS) avec Compose v2, Git, Python 3.11 et Poetry ≥ 2 (pour `dvc pull`), et un accès au remote DVC :
+- `myremote`, le remote par défaut, est un **dossier local de mon Mac** (`~/dvc-storage/dvc_remote_eurosat`) ; il n'existe sur aucune autre machine ;
+- sur une autre machine, il faut le remote **`b2`** (Backblaze B2) et ses clés, à demander au propriétaire du dépôt et à configurer comme dans la section [Remote Backblaze B2](#remote-backblaze-b2-b2). Ajouter alors `-r b2` à la commande `dvc pull`.
+
+```zsh
+git clone https://github.com/Lobna08/eurosat-mlops.git
+cd eurosat-mlops
+poetry config virtualenvs.in-project true --local
+poetry env use python3.11
+poetry install
+poetry run dvc pull models/vit_b_16_partial/onnx   # seul le modèle servi (411 Mo), pas les 2,2 Go de models/
+docker compose up --build
+```
+
+- Interface : http://localhost:8080
+- API (Swagger) : http://localhost:8000/docs
+- Arrêt : `docker compose down`
+
+Le frontend appelle l'API par l'URL relative `/api`, que nginx relaie au service `api` en retirant le préfixe. Le dossier `./models` est monté en lecture seule sur `/models` dans le conteneur `api`. Un autre dossier peut être monté avec la variable `MODEL_HOST_DIR`, par exemple `MODEL_HOST_DIR=/chemin/vers/models docker compose up`.
+
+**Si `dvc pull` n'a pas été fait :** les deux conteneurs démarrent. L'API répond `503` (« Le modèle n'est pas chargé. »), message affiché par l'interface dans l'encadré « Modèle servi » et à chaque classification. `docker compose ps` montre l'API `unhealthy` après environ 1 min 30 (3 sondes `/health` échouées à 30 s d'intervalle). Faire le `dvc pull`, puis `docker compose restart api`.
+
+**Si le modèle ne correspond pas au MD5 de `backend/serving.json` :** l'API refuse de démarrer. `docker compose logs api` affiche `ModelIntegrityError` avec les deux MD5. Le conteneur est relancé 3 fois au plus (`restart: on-failure:3`), puis reste arrêté ; l'interface affiche « API injoignable ».
+
+**Choix de docker-compose et écarts avec le TP4 :**
+- `restart: on-failure:3` pour l'API, au lieu de `unless-stopped` : un modèle non conforme ferait sinon redémarrer l'API en boucle. Le frontend garde `unless-stopped`.
+- `depends_on: condition: service_started` et non `service_healthy` : sans modèle, l'API est `unhealthy` ; le frontend doit quand même démarrer pour afficher le 503.
+- Modèle monté en volume au lieu de `COPY models/` dans l'image : il est versionné par DVC, jamais par Git.
+- Dockerfiles multi-stage (backend : venv puis runtime ; frontend : build Node 26 puis nginx). Le TP4 n'a qu'un seul stage et pas de frontend.
+- Pas de clé `version:` (obsolète avec Compose v2) ni de `container_name` fixe.
+- Le healthcheck reste `curl -f http://localhost:8000/health`, comme au TP4. curl n'est pas dans `python:3.11-slim` : il est installé par `backend/Dockerfile`.
+
 ## Installation (macOS / Linux, convention des TPs)
 
 Prérequis : Python 3.11 (macOS : `brew install python@3.11`), Poetry ≥ 2, Git. Ne pas utiliser le Python système : toujours passer par `poetry run` ou `.venv/bin/python`.
@@ -155,23 +191,75 @@ Résultats historiques de l'ancien protocole (ResNet50 linear probe sans augment
 
 ## API
 
+L'API sert le modèle **en Production** dans le Model Registry : `EuroSAT-Classifier` v4 (`vit_b_16_partial`, ViT-B/16 dégel partiel), au format **ONNX INT8** et via ONNX Runtime CPU (sans PyTorch). Elle est décrite par `backend/serving.json` (versionné dans Git), que génère `src/models/serving_manifest.py` à partir de MLflow et des sorties DVC. Ce fichier est à regénérer et à commiter après chaque promotion.
+
+**Contrôle d'intégrité :** au démarrage, l'API compare le MD5 du `.onnx` à `serving_md5`. S'ils diffèrent, elle **refuse de démarrer**. Si le modèle est absent (`models/` non récupéré ou non monté), elle démarre et répond `503`.
+
 ```zsh
+poetry run dvc pull                                   # models/vit_b_16_partial/onnx/model_int8.onnx
 cd backend
 ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Swagger : http://127.0.0.1:8000/docs
 
-- `GET /health` : état du service, modèle chargé, version du Registry, GPU disponible (503 si le modèle n'est pas chargé).
-- `GET /model/metadata` : nom, architecture, version du Registry, classes, métriques sur le test.
-- `POST /predict` : image → classe prédite, probabilités des 10 classes, latence serveur en ms (400 si le fichier n'est pas une image).
-- `POST /predict/visualize` : image → PNG de la carte d'activation (CAM) de la classe prédite.
+- `GET /health` : état du service, modèle chargé, MD5 vérifié, version du Registry, GPU disponible (503 si le modèle n'est pas chargé).
+- `GET /model/metadata` : version du Registry, stage, `run_id`, artefact servi et son MD5, classes, F1 macro et accuracy du format servi sur le test (stage export en batch 8, et mode servi en batch 1), latence CPU (batch 1), avec la source et la date des mesures.
+- `POST /predict` : image → classe prédite, probabilités des 10 classes, latences serveur en ms (400 si le fichier est vide ou n'est pas une image, 413 au-delà de 10 Mo).
+- `POST /predict/visualize` : **retiré temporairement** ; il reviendra avec l'Attention Rollout du ViT.
 
 ```zsh
 curl -X POST http://127.0.0.1:8000/predict -F "file=@data/raw/EuroSAT_RGB/AnnualCrop/AnnualCrop_10.jpg"
 ```
 
-Par défaut, l'API charge encore le modèle de l'ancien protocole (`models/resnet50.onnx`, ResNet50 linear probe) ; elle sera branchée sur le modèle mis en Production après la comparaison des 4 configurations. Un modèle ResNet50 du nouveau pipeline peut déjà être servi avec `MODEL_PATH=models/<config>/onnx/model.onnx`.
+Image Docker seule (inférence CPU) : `docker build -t eurosat-api backend && docker run -p 8000:8000 -v "$PWD/models:/models:ro" eurosat-api`. Avec le frontend : voir [Démarrage rapide (Docker)](#démarrage-rapide-docker).
+
+**Prétraitement :** la référence est `build_transforms(train=False)` (`src/data/dataset.py`, torchvision), utilisée par `evaluate` et `export`. L'API n'embarque pas torch : elle en garde une réimplémentation NumPy/PIL (`backend/app/inference.py`). C'est une duplication assumée, dont l'équivalence est testée de deux façons. D'abord, les tenseurs sont identiques sur les 4 050 images du test (`tests/test_export.py`). Ensuite, de bout en bout, la chaîne de l'API redonne exactement la F1 et l'accuracy du stage `export` (`tests/test_serving.py`).
+
+**Quantification dynamique et taille de batch :** l'INT8 dynamique calcule l'échelle des activations sur tout le batch, donc la prédiction d'une image dépend légèrement des autres images du batch. `/model/metadata` expose donc deux jeux de métriques sur le même test. `test_metrics` vient du stage `export` (batch 8 : F1 macro 0.976552). `served_metrics` correspond au mode servi par l'API, qui prédit image par image (batch 1 : F1 macro 0.976031, accuracy 0.976790 ; 5 images sur 4 050 changent de prédiction). Ces dernières sont mesurées par `src/models/measure_serving.py` avec le code de l'API, puis loggées dans le run MLflow (`test_f1_macro_int8_b1`, `test_accuracy_int8_b1`). La règle INT8 (perte < 1 pt vs FP32 0.977583) reste respectée, ce que vérifie `tests/test_serving.py`.
+
+Après une promotion : `poetry run python src/models/measure_serving.py`, puis `poetry run python src/models/serving_manifest.py`, puis commit de `backend/serving.json`.
+
+### Latence FP32 / INT8 : macOS et Docker
+
+Le modèle servi (`vit_b_16_partial`) a été mesuré en batch 1 sur ONNX Runtime 1.32.0 (CPUExecutionProvider, options par défaut). La machine est un Apple M5 (10 cœurs, 24 Go) sous macOS 26.6, sur secteur. Docker Desktop 29.9.3 tourne dans une VM Linux aarch64 (linuxkit) avec 10 CPU et 7,75 Go, sans limite par conteneur. Pour Docker, les valeurs données sont les plages min–max de 3 séries de 200 images du test (seed 42, chauffe de 20 inférences par modèle).
+
+| Mesure | Date | FP32 médiane (p95) | INT8 médiane (p95) | Gain INT8 médiane (p95) |
+|---|---|---|---|---|
+| macOS natif, stage `export` (1 image × 50) | 17/12/2026 | 41,5 ms (—) | 31,7 ms (—) | 23,7 % (—) |
+| Docker, un modèle par processus | 25/12/2026 | 92,4–99,5 ms (126,1–140,8) | 33,7–40,4 ms (42,7–53,8) | 58,8–63,6 % (61,8–66,1) |
+| Docker, FP32 et INT8 alternés dans un processus | 25/12/2026 | 97,0–103,4 ms (114,8–127,0) | 47,5–51,7 ms (60,5–65,1) | 50,0–51,2 % (44,0–49,6) |
+
+Via l'API dans Docker (`POST /predict`, les 4 050 images du test, 24/12/2026), l'INT8 servi donne la même F1 macro (0.976031) et la même accuracy (0.976790) que sur macOS, sans aucune prédiction changée. La latence d'inférence serveur a une médiane de 29,4 ms (p95 31,3 ms).
+
+La règle INT8 (perte de F1 < 1 pt et gain médian ≥ 10 %) est aussi respectée dans Docker. Ce résultat vaut pour Docker sur Mac ARM, avec la sortie `logits` seule et en batch 1. Limites :
+- Le gain de 23,7 % sur macOS (stage `export`) inclut le calcul des sorties d'attention (`session.run(None)`), alors que le benchmark Docker ne calcule que les `logits`. Les deux gains ne sont donc pas directement comparables.
+- Le FP32 est bien plus lent dans Docker (92 à 100 ms) que sur macOS (41,5 ms). La cause n'a pas été vérifiée.
+- L'INT8 du benchmark (34 à 40 ms, un modèle par processus) dépasse les 29,4 ms mesurés via l'API. Cet écart n'est pas expliqué.
+- Avec deux sessions dans le même processus (protocole alterné), l'INT8 ralentit nettement et le FP32 très peu.
+- **Rien n'a été mesuré sur x86.**
+
+Scripts : `src/models/measure_container.py` (mesure via l'API) et `src/models/bench_onnx_latency.py` (benchmark exécuté dans l'image `eurosat-api`, avec `--only fp32|int8` pour un modèle par processus). Les métriques sont loggées dans le run MLflow `b1229c57…` sans écraser les métriques existantes : suffixe `_docker` pour la mesure via l'API, `_docker_bench` pour la médiane des 3 séries en processus séparés. Les tags `docker_*` décrivent la plateforme, et tous les JSON sont dans l'artefact `docker_measures/`.
+
+## Frontend (React + Vite)
+
+Interface en français (Tailwind CSS). Deux modes d'entrée : **glisser-déposer** (ou bouton « Choisir une image », utilisable au clavier) et **galerie d'exemples**. La webcam est volontairement écartée : elle n'a pas de sens pour de l'imagerie satellite Sentinel-2. Le frontend appelle toujours l'API via l'URL relative `/api` : en dev, le proxy Vite la relaie vers `127.0.0.1:8000`. La validation des fichiers reste du ressort de l'API (400, 413, 503).
+
+```zsh
+# API démarrée au préalable (section API)
+cd frontend
+npm install          # première fois
+npm run dev          # http://localhost:5173
+npm run lint         # ESLint, 0 avertissement toléré
+```
+
+### Galerie d'exemples
+
+- **Contenu :** 10 images, une par classe, tirées du **split test** par `src/data/make_gallery.py` (`DataFrame.sample(n=1, random_state=42)` par classe). La règle est fixée sans regarder les prédictions : une image mal classée resterait dans la galerie. Le script vérifie par MD5 qu'aucune image n'est dans train ou val. Il écrit les images dans `frontend/public/examples/` et le manifeste (fichier, vraie classe, chemin d'origine, MD5) dans `frontend/src/examples.json`. L'interface affiche la vraie classe à côté de la prédiction.
+- **Pourquoi dans Git et pas dans DVC :** ces fichiers font partie du code source du frontend. Ils doivent être présents pour `npm run build` et la construction de l'image Docker, y compris en CI, qui n'a pas accès au remote DVC. Ils sont petits (10 fichiers, **34 537 octets** au total) et ne changent que si le split change. Le dataset complet reste versionné par DVC et n'est jamais dans Git.
+- **Licence :** EuroSAT (Helber, Bischke, Dengel, Borth) est distribué sous **licence MIT** par ses auteurs ([GitHub phelber/EuroSAT](https://github.com/phelber/EuroSAT), [Zenodo, DOI 10.5281/zenodo.7711810](https://zenodo.org/records/7711810)). Nos données viennent du miroir [torchgeo/eurosat](https://huggingface.co/datasets/torchgeo/eurosat) (licence MIT, « redistributed without modification » depuis le dépôt des auteurs), à un commit figé dans `src/data/download.py`. Les images sont issues de Sentinel-2 : les *Copernicus Sentinel Data Terms and Conditions* s'appliquent aussi (rappel des auteurs). Les auteurs demandent de citer :
+  - P. Helber, B. Bischke, A. Dengel, D. Borth. *EuroSAT: A Novel Dataset and Deep Learning Benchmark for Land Use and Land Cover Classification.* IEEE JSTARS, 2019.
+  - P. Helber, B. Bischke, A. Dengel, D. Borth. *Introducing EuroSAT: A Novel Dataset and Deep Learning Benchmark for Land Use and Land Cover Classification.* IGARSS 2018, p. 204-207.
 
 ## Suivi des expériences (MLflow)
 
@@ -196,6 +284,7 @@ poetry run pytest -v
 ```
 src/data/dataset.py            split stratifié (stage prepare), augmentation D4, Dataset PyTorch
 src/data/download.py           téléchargement unique du dataset brut
+src/data/make_gallery.py       galerie du frontend : 1 image du test par classe (seed 42)
 src/models/architecture.py     ResNet50 / ViT-B/16, gel et dégel partiel, groupes de LR
 src/models/train.py            entraînement + early stopping + tracking MLflow
 src/models/evaluate.py         métriques sur le test isolé + version du Registry (Staging)
@@ -203,6 +292,10 @@ src/models/export_onnx.py      ONNX FP32 / INT8, équivalence, latence CPU, règ
 src/models/benchmark_training.py  re-mesure des temps/epoch (hors DVC, sans réentraîner)
 src/models/compare.py          comparaison des 4 configurations, sélection (validation), McNemar
 src/models/promote.py          promotion manuelle en Production (hors pipeline)
+src/models/measure_serving.py  F1 / accuracy du modèle servi en batch 1 (mode API), loggées dans MLflow
+src/models/measure_container.py   même mesure via l'API dans Docker (POST /predict, 4 050 images)
+src/models/bench_onnx_latency.py  latence FP32 vs INT8 dans l'image eurosat-api (hors DVC)
+src/models/serving_manifest.py génère backend/serving.json (modèle servi, MD5, métriques)
 src/utils/gradcam.py           Grad-CAM (ResNet50) et sa forme fermée CAM servie par l'API
 src/utils/attention_rollout.py Attention Rollout (ViT-B/16)
 params.yaml / dvc.yaml         hyperparamètres et DAG DVC

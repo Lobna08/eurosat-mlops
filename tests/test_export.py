@@ -39,8 +39,9 @@ def test_numpy_preprocess_matches_torchvision_synthetic():
     not TEST_CSV.exists(), reason="Donnees absentes (data/) : lancer `dvc pull`"
 )
 def test_numpy_preprocess_matches_torchvision_on_test_images():
-    """Memes octets JPEG decodes comme dans l'API (load_image)."""
-    paths = pd.read_csv(TEST_CSV)["path"].iloc[::400]
+    """Les 4 050 images du test, decodees comme dans l'API (load_image)."""
+    paths = pd.read_csv(TEST_CSV)["path"]
+    assert len(paths) == 4050
     for path in paths:
         assert_same_tensor(load_image(Path(path).read_bytes()))
 
