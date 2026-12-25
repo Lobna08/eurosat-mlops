@@ -220,6 +220,27 @@ Image Docker seule (inférence CPU) : `docker build -t eurosat-api backend && do
 
 Après une promotion : `poetry run python src/models/measure_serving.py`, puis `poetry run python src/models/serving_manifest.py`, puis commit de `backend/serving.json`.
 
+### Latence FP32 / INT8 : macOS et Docker
+
+Le modèle servi (`vit_b_16_partial`) a été mesuré en batch 1 sur ONNX Runtime 1.32.0 (CPUExecutionProvider, options par défaut). La machine est un Apple M5 (10 cœurs, 24 Go) sous macOS 26.6, sur secteur. Docker Desktop 29.9.3 tourne dans une VM Linux aarch64 (linuxkit) avec 10 CPU et 7,75 Go, sans limite par conteneur. Pour Docker, les valeurs données sont les plages min–max de 3 séries de 200 images du test (seed 42, chauffe de 20 inférences par modèle).
+
+| Mesure | Date | FP32 médiane (p95) | INT8 médiane (p95) | Gain INT8 médiane (p95) |
+|---|---|---|---|---|
+| macOS natif, stage `export` (1 image × 50) | 17/12/2026 | 41,5 ms (—) | 31,7 ms (—) | 23,7 % (—) |
+| Docker, un modèle par processus | 25/12/2026 | 92,4–99,5 ms (126,1–140,8) | 33,7–40,4 ms (42,7–53,8) | 58,8–63,6 % (61,8–66,1) |
+| Docker, FP32 et INT8 alternés dans un processus | 25/12/2026 | 97,0–103,4 ms (114,8–127,0) | 47,5–51,7 ms (60,5–65,1) | 50,0–51,2 % (44,0–49,6) |
+
+Via l'API dans Docker (`POST /predict`, les 4 050 images du test, 24/12/2026), l'INT8 servi donne la même F1 macro (0.976031) et la même accuracy (0.976790) que sur macOS, sans aucune prédiction changée. La latence d'inférence serveur a une médiane de 29,4 ms (p95 31,3 ms).
+
+La règle INT8 (perte de F1 < 1 pt et gain médian ≥ 10 %) est aussi respectée dans Docker. Ce résultat vaut pour Docker sur Mac ARM, avec la sortie `logits` seule et en batch 1. Limites :
+- Le gain de 23,7 % sur macOS (stage `export`) inclut le calcul des sorties d'attention (`session.run(None)`), alors que le benchmark Docker ne calcule que les `logits`. Les deux gains ne sont donc pas directement comparables.
+- Le FP32 est bien plus lent dans Docker (92 à 100 ms) que sur macOS (41,5 ms). La cause n'a pas été vérifiée.
+- L'INT8 du benchmark (34 à 40 ms, un modèle par processus) dépasse les 29,4 ms mesurés via l'API. Cet écart n'est pas expliqué.
+- Avec deux sessions dans le même processus (protocole alterné), l'INT8 ralentit nettement et le FP32 très peu.
+- **Rien n'a été mesuré sur x86.**
+
+Scripts : `src/models/measure_container.py` (mesure via l'API) et `src/models/bench_onnx_latency.py` (benchmark exécuté dans l'image `eurosat-api`, avec `--only fp32|int8` pour un modèle par processus). Les métriques sont loggées dans le run MLflow `b1229c57…` sans écraser les métriques existantes : suffixe `_docker` pour la mesure via l'API, `_docker_bench` pour la médiane des 3 séries en processus séparés. Les tags `docker_*` décrivent la plateforme, et tous les JSON sont dans l'artefact `docker_measures/`.
+
 ## Frontend (React + Vite)
 
 Interface en français (Tailwind CSS). Deux modes d'entrée : **glisser-déposer** (ou bouton « Choisir une image », utilisable au clavier) et **galerie d'exemples**. La webcam est volontairement écartée : elle n'a pas de sens pour de l'imagerie satellite Sentinel-2. Le frontend appelle toujours l'API via l'URL relative `/api` : en dev, le proxy Vite la relaie vers `127.0.0.1:8000`. La validation des fichiers reste du ressort de l'API (400, 413, 503).
@@ -272,6 +293,8 @@ src/models/benchmark_training.py  re-mesure des temps/epoch (hors DVC, sans rée
 src/models/compare.py          comparaison des 4 configurations, sélection (validation), McNemar
 src/models/promote.py          promotion manuelle en Production (hors pipeline)
 src/models/measure_serving.py  F1 / accuracy du modèle servi en batch 1 (mode API), loggées dans MLflow
+src/models/measure_container.py   même mesure via l'API dans Docker (POST /predict, 4 050 images)
+src/models/bench_onnx_latency.py  latence FP32 vs INT8 dans l'image eurosat-api (hors DVC)
 src/models/serving_manifest.py génère backend/serving.json (modèle servi, MD5, métriques)
 src/utils/gradcam.py           Grad-CAM (ResNet50) et sa forme fermée CAM servie par l'API
 src/utils/attention_rollout.py Attention Rollout (ViT-B/16)
