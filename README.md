@@ -148,6 +148,15 @@ Quantification **dynamique** INT8 (ONNX Runtime, pas de quantification statique)
 Chaque variante passe la même règle ; le format retenu (`retained_format` dans `export.json`) est la variante
 acceptée la plus rapide, ou FP32 si aucune ne l'est.
 
+Les seuils de la règle INT8 (perte de F1 macro < 1 point, gain de latence ≥ 10 %) sont des choix d'ingénierie. Leurs
+valeurs ont été fixées avant l'entraînement des 4 configurations (01/12) ; celle de 10 %, alors notée « à valider »,
+a été confirmée sans changement le 02/12, après les premières mesures. Nous avons constaté ensuite que les latences
+variaient de 5 à 12 % entre les sessions du 01/12 et du 02/12 (3 configurations) : 10 % est donc du même ordre que ce
+bruit et ne suffirait pas, seul, à garantir un gain réel. Mais le gain mesuré sur les ViT (23,7 à 24,9 % sur macOS)
+vaut environ le double du bruit maximal observé. La décision serait la même avec un seuil de 20 %. Elle a d'abord été
+prise sur le test ; la validation est un contrôle après coup (batch 1, F1 macro 0.978047 en FP32 et 0.977805 en INT8,
+soit 0,024 point de perte).
+
 ### Benchmark des temps d'entraînement
 
 `src/models/benchmark_training.py` re-mesure les temps/epoch avec la même boucle que `train.py` (1 à 3 epochs,
