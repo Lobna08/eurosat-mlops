@@ -3,7 +3,7 @@ Tests de l'API avec le TestClient de FastAPI (convention TP4).
 
 Deux niveaux :
   - toujours executes (CI comprise, sans DVC) : un petit modele ONNX factice
-    (10 sorties) et un manifeste de test pointant sur son MD5. Ils couvrent les
+    (logits, attentions) et un manifeste de test pointant sur son MD5. Ils couvrent les
     endpoints, les codes 400 / 413 / 422 / 503 et le refus de demarrer si le
     MD5 ne correspond pas ;
   - avec le vrai modele (models/ apres `dvc pull`) : MD5 du 17/12 verifie et
@@ -13,6 +13,8 @@ Deux niveaux :
 import copy
 import io
 import json
+import subprocess
+import sys
 
 import numpy as np
 import onnx
@@ -42,14 +44,19 @@ def make_image_bytes(fmt="JPEG", size=64, seed=0):
 
 def write_dummy_onnx(path, n_classes=10):
     """Modele minimal meme interface que le vrai : image (N,3,224,224) -> logits
-    (N,10), par moyenne spatiale puis couche lineaire."""
+    (N,10), par moyenne spatiale puis couche lineaire, et attentions constantes
+    (1,12,197,197) ou le CLS regarde surtout le patch 0 (coin haut gauche)."""
     weight = np.random.default_rng(0).standard_normal((3, n_classes))
+    attentions = np.full((1, 12, 197, 197), 1 / 197, dtype=np.float32)
+    attentions[0, :, 0] = 0.5 / 196
+    attentions[0, :, 0, 1] = 0.5 + 0.5 / 196
     graph = helper.make_graph(
         [
             helper.make_node(
                 "ReduceMean", ["image"], ["pooled"], axes=[2, 3], keepdims=0
             ),
             helper.make_node("MatMul", ["pooled", "W"], ["logits"]),
+            helper.make_node("Identity", ["A"], ["attentions"]),
         ],
         "dummy_eurosat",
         [
@@ -60,12 +67,18 @@ def write_dummy_onnx(path, n_classes=10):
         [
             helper.make_tensor_value_info(
                 "logits", TensorProto.FLOAT, ["batch", n_classes]
-            )
+            ),
+            helper.make_tensor_value_info(
+                "attentions", TensorProto.FLOAT, [1, 12, 197, 197]
+            ),
         ],
         initializer=[
             helper.make_tensor(
                 "W", TensorProto.FLOAT, weight.shape, weight.astype(np.float32).ravel()
-            )
+            ),
+            helper.make_tensor(
+                "A", TensorProto.FLOAT, attentions.shape, attentions.ravel()
+            ),
         ],
     )
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
@@ -183,10 +196,42 @@ def test_predict_without_file_returns_422(client):
     assert client.post("/predict").status_code == 422
 
 
-def test_visualize_not_served_yet(client):
-    """Retire temporairement (reviendra avec l'Attention Rollout)."""
-    files = {"file": ("tile.jpg", make_image_bytes(), "image/jpeg")}
-    assert client.post("/predict/visualize", files=files).status_code == 404
+def post_visualize(client, data, name="tile.png"):
+    return client.post("/predict/visualize", files={"file": (name, data, "image/*")})
+
+
+@pytest.mark.parametrize(
+    "size, expected",
+    [((64, 64), (448, 448)), ((64, 32), (448, 224)), ((1000, 500), (448, 224))],
+)
+def test_visualize_returns_png_with_image_proportions(client, size, expected):
+    buffer = io.BytesIO()
+    Image.new("RGB", size, (0, 0, 0)).save(buffer, format="PNG")
+    response = post_visualize(client, buffer.getvalue())
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    result = Image.open(io.BytesIO(response.content))
+    assert result.format == "PNG" and result.mode == "RGB"
+    assert result.size == expected
+    # Modele factice : le patch 0 domine, le coin haut gauche est le plus clair
+    pixels = np.asarray(result).astype(int).sum(axis=-1)
+    assert pixels[0, 0] == pixels.max() > pixels[-1, -1]
+
+
+def test_visualize_errors_match_predict(client):
+    for data in (b"ceci n'est pas une image", b"", b"0" * (MAX_UPLOAD_BYTES + 1)):
+        files = {"file": ("x.jpg", data, "image/jpeg")}
+        expected = client.post("/predict", files=files)
+        response = client.post("/predict/visualize", files=files)
+        assert response.status_code == expected.status_code >= 400
+        assert response.json() == expected.json()
+    assert client.post("/predict/visualize").status_code == 422
+
+
+def test_api_does_not_import_torch():
+    """L'image Docker n'a pas torch : l'API ne doit pas l'importer."""
+    code = "import sys, app.main; sys.exit('torch' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code], cwd=BACKEND_DIR).returncode == 0
 
 
 # --- Demarrage -----------------------------------------------------------------
@@ -206,6 +251,9 @@ def test_model_missing_returns_503(dummy_env, tmp_path, restore_state):
             assert unavailable.get("/model/metadata").status_code == 503
             files = {"file": ("tile.jpg", make_image_bytes(), "image/jpeg")}
             assert unavailable.post("/predict", files=files).status_code == 503
+            visualize = unavailable.post("/predict/visualize", files=files)
+            assert visualize.status_code == 503
+            assert visualize.json()["detail"] == "Le modèle n'est pas chargé."
     finally:
         mp.undo()
 
@@ -239,6 +287,9 @@ def test_real_model_md5_and_metadata(restore_state, monkeypatch):
         assert health["md5_verified"] is True
         assert health["model_file"] == "model_int8.onnx"
         data = real.get("/model/metadata").json()
+        visualize = post_visualize(real, make_image_bytes("PNG"))
+        assert visualize.status_code == 200
+        assert visualize.headers["content-type"] == "image/png"
     assert data["registry_version"] == 4
     assert data["run_id"] == "b1229c57f0984081a25b88968084a611"
     assert data["serving_md5"] == "02cc61cd71e8ab721301877923d23b53"

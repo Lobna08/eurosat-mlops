@@ -25,6 +25,7 @@ import onnxruntime as ort
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 
 from app.inference import InferenceService, InvalidImageError, load_manifest
 from app.schemas import (
@@ -79,10 +80,10 @@ verifie au demarrage.
 * **/model/metadata** : version du Registry, run MLflow, MD5, classes,
   F1 du format servi (stage export en batch 8, et mode servi en batch 1), latence
 * **/predict** : image -> classe + probabilites des 10 classes + latences (ms)
-
-`/predict/visualize` (Attention Rollout) est temporairement retire.
+* **/predict/visualize** : image -> PNG avec la carte d'attention superposee
+  (Attention Rollout). Ce n'est pas une preuve du raisonnement du modele.
 """,
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",
@@ -205,3 +206,31 @@ async def predict(request: Request, file: UploadFile = File(...)):
             detail=f"Erreur d'inference : {exc}",
         ) from exc
     return PredictionResponse(**result)
+
+
+@app.post(
+    "/predict/visualize",
+    response_class=Response,
+    responses={
+        200: {"content": {"image/png": {}}, "description": "Image annotee (PNG)"},
+        **ERRORS_IMAGE,
+    },
+    tags=["Inference"],
+    summary="Carte d'attention superposee a l'image",
+)
+async def predict_visualize(request: Request, file: UploadFile = File(...)):
+    """Recoit une image, renvoie un PNG : l'image et la carte 14 x 14 de
+    l'Attention Rollout superposee (sombre : faible, jaune : fort, echelle
+    relative a l'image). La carte ne depend pas de la classe predite."""
+    service = get_service(request)
+    data = await read_upload(file)
+    try:
+        png = await run_in_threadpool(service.visualize, data)
+    except InvalidImageError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except Exception as exc:  # meme convention que /predict
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Erreur d'inference : {exc}",
+        ) from exc
+    return Response(content=png, media_type="image/png")

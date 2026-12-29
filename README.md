@@ -215,7 +215,12 @@ Swagger : http://127.0.0.1:8000/docs
 - `GET /health` : état du service, modèle chargé, MD5 vérifié, version du Registry, GPU disponible (503 si le modèle n'est pas chargé).
 - `GET /model/metadata` : version du Registry, stage, `run_id`, artefact servi et son MD5, classes, F1 macro et accuracy du format servi sur le test (stage export en batch 8, et mode servi en batch 1), latence CPU (batch 1), avec la source et la date des mesures.
 - `POST /predict` : image → classe prédite, probabilités des 10 classes, latences serveur en ms (400 si le fichier est vide ou n'est pas une image, 413 au-delà de 10 Mo).
-- `POST /predict/visualize` : **retiré temporairement** ; il reviendra avec l'Attention Rollout du ViT.
+- `POST /predict/visualize` : image → PNG de l'image avec la carte d'attention 14 × 14 superposée (Attention Rollout du ViT). Mêmes erreurs que `/predict`.
+
+**Carte d'attention :** elle est calculée par `backend/app/attention.py` à partir de la sortie `attentions` du modèle INT8 servi. C'est un portage NumPy, sans torch, de `src/utils/attention_rollout.py` ; `tests/test_xai.py` vérifie que les deux donnent la même carte. Sur 50 images du test (5 par classe, seed 42), la corrélation de Pearson par image entre le rollout INT8 et le rollout FP32 a une médiane de 0,9989 et un minimum de 0,9905. Limites :
+- la carte montre les zones regardées par le modèle, pas une preuve de son raisonnement : le rollout ignore les MLP et la tête, et ne dépend pas de la classe prédite ;
+- les couleurs sont étirées entre le minimum et le maximum de chaque image, donc deux cartes ne se comparent pas entre elles ;
+- la carte est lissée (bilinéaire) à l'affichage : sa résolution réelle reste de 14 × 14 patches.
 
 ```zsh
 curl -X POST http://127.0.0.1:8000/predict -F "file=@data/raw/EuroSAT_RGB/AnnualCrop/AnnualCrop_10.jpg"
@@ -252,7 +257,7 @@ Scripts : `src/models/measure_container.py` (mesure via l'API) et `src/models/be
 
 ## Frontend (React + Vite)
 
-Interface en français (Tailwind CSS). Deux modes d'entrée : **glisser-déposer** (ou bouton « Choisir une image », utilisable au clavier) et **galerie d'exemples**. La webcam est volontairement écartée : elle n'a pas de sens pour de l'imagerie satellite Sentinel-2. Le frontend appelle toujours l'API via l'URL relative `/api` : en dev, le proxy Vite la relaie vers `127.0.0.1:8000`. La validation des fichiers reste du ressort de l'API (400, 413, 503).
+Interface en français (Tailwind CSS). Deux modes d'entrée : **glisser-déposer** (ou bouton « Choisir une image », utilisable au clavier) et **galerie d'exemples**. Après la prédiction, l'image originale et la carte d'attention renvoyée par l'API sont affichées côte à côte. La webcam est volontairement écartée : elle n'a pas de sens pour de l'imagerie satellite Sentinel-2. Le frontend appelle toujours l'API via l'URL relative `/api` : en dev, le proxy Vite la relaie vers `127.0.0.1:8000`. La validation des fichiers reste du ressort de l'API (400, 413, 503).
 
 ```zsh
 # API démarrée au préalable (section API)
@@ -306,6 +311,7 @@ src/models/measure_container.py   même mesure via l'API dans Docker (POST /pred
 src/models/bench_onnx_latency.py  latence FP32 vs INT8 dans l'image eurosat-api (hors DVC)
 src/models/serving_manifest.py génère backend/serving.json (modèle servi, MD5, métriques)
 src/utils/gradcam.py           Grad-CAM (ResNet50) et sa forme fermée CAM servie par l'API
-src/utils/attention_rollout.py Attention Rollout (ViT-B/16)
+src/utils/attention_rollout.py Attention Rollout (ViT-B/16), référence du portage NumPy de l'API
+backend/app/attention.py       Attention Rollout en NumPy et superposition PNG (/predict/visualize)
 params.yaml / dvc.yaml         hyperparamètres et DAG DVC
 ```

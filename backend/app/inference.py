@@ -14,8 +14,8 @@ garde une reimplementation NumPy/PIL : duplication assumee, dont l'equivalence
 est testee sur les 4 050 images du test (tests/test_export.py) et de bout en
 bout, F1 comprise (tests/test_serving.py).
 
-XAI : /predict/visualize (Attention Rollout du ViT) est retire temporairement
-et reviendra dans une etape suivante.
+XAI : visualize() superpose l'Attention Rollout du ViT (app/attention.py) a
+l'image, a partir de la sortie "attentions" du meme modele.
 """
 
 import hashlib
@@ -27,6 +27,9 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 from PIL import Image, UnidentifiedImageError
+
+# Import relatif : le module est importe comme app.* (API) et backend.app.* (tests/)
+from .attention import attention_rollout, overlay_png
 
 
 class InvalidImageError(ValueError):
@@ -136,3 +139,10 @@ class InferenceService:
             "server_latency_ms": (time.perf_counter() - t0) * 1000,
             "model_version": self.version,
         }
+
+    def visualize(self, data):
+        """Octets d'image -> PNG de l'image avec sa carte d'attention."""
+        image = load_image(data)
+        batch = self.to_tensor(image)
+        attentions = self.session.run(["attentions"], {"image": batch})[0]
+        return overlay_png(image, attention_rollout(attentions[0]))
