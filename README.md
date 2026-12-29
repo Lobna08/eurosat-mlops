@@ -27,7 +27,7 @@ docker compose up --build
 
 Le frontend appelle l'API par l'URL relative `/api`, que nginx relaie au service `api` en retirant le préfixe. Le dossier `./models` est monté en lecture seule sur `/models` dans le conteneur `api`. Un autre dossier peut être monté avec la variable `MODEL_HOST_DIR`, par exemple `MODEL_HOST_DIR=/chemin/vers/models docker compose up`.
 
-**Si `dvc pull` n'a pas été fait :** les deux conteneurs démarrent. L'API répond `503` (« Le modèle n'est pas chargé. »), message affiché par l'interface dans l'encadré « Modèle servi » et à chaque classification. `docker compose ps` montre l'API `unhealthy` après environ 1 min 30 (3 sondes `/health` échouées à 30 s d'intervalle). Faire le `dvc pull`, puis `docker compose restart api`.
+**Si `dvc pull` n'a pas été fait :** les deux conteneurs démarrent. L'API répond `503` (« Le modèle n'est pas chargé. »), message affiché par l'interface dans l'encadré « Modèle » et à chaque classification. `docker compose ps` montre l'API `unhealthy` après environ 1 min 30 (3 sondes `/health` échouées à 30 s d'intervalle). Faire le `dvc pull`, puis `docker compose restart api`.
 
 **Si le modèle ne correspond pas au MD5 de `backend/serving.json` :** l'API refuse de démarrer. `docker compose logs api` affiche `ModelIntegrityError` avec les deux MD5. Le conteneur est relancé 3 fois au plus (`restart: on-failure:3`), puis reste arrêté ; l'interface affiche « API injoignable ».
 

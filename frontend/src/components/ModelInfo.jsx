@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
-import { formatInt, formatPercent } from '../format.js'
+import { formatArchitecture, formatInt, formatModelFormat, formatPercent } from '../format.js'
 import { getHealth, getMetadata } from '../services/api.js'
 
-function Row({ label, children }) {
+// hint : precision affichee au survol de la ligne (attribut title).
+function Row({ label, hint, children }) {
   return (
-    <div className="flex justify-between gap-4 py-1.5">
+    <div
+      title={hint}
+      className={`flex justify-between gap-4 py-2.5 ${hint ? 'cursor-help' : ''}`}
+    >
       <dt className="text-slate-500">{label}</dt>
       <dd className="text-right font-medium">{children}</dd>
     </div>
@@ -19,8 +23,8 @@ export default function ModelInfo() {
   useEffect(() => {
     let cancelled = false
     Promise.all([getHealth(), getMetadata()])
-      .then(([health, metadata]) => {
-        if (!cancelled) setState({ status: 'ok', health, metadata })
+      .then(([, metadata]) => {
+        if (!cancelled) setState({ status: 'ok', metadata })
       })
       .catch((error) => {
         if (!cancelled) setState({ status: 'error', error })
@@ -35,10 +39,14 @@ export default function ModelInfo() {
     setAttempt((n) => n + 1)
   }
 
+  // Scores du mode servi par l'API (batch 1), avec le nombre d'images mesurees
+  const scores = state.metadata?.served_metrics
+  const scoreHint = scores && `Mesuré sur ${formatInt(scores.test_images)} images de test`
+
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Modèle servi</h2>
+        <h2 className="text-lg font-semibold">Modèle</h2>
         {state.status === 'ok' && (
           <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
             En ligne
@@ -70,26 +78,13 @@ export default function ModelInfo() {
 
       {state.status === 'ok' && (
         <dl className="divide-y divide-slate-100 text-sm">
-          <Row label="Modèle">
-            {state.metadata.model_name} v{state.metadata.registry_version} (
-            {state.metadata.registry_stage})
+          <Row label="Architecture">{formatArchitecture(state.metadata.architecture)}</Row>
+          <Row label="Format">{formatModelFormat(state.metadata.model_format)}</Row>
+          <Row label="F1-score" hint={scoreHint}>
+            {formatPercent(scores.test_f1_macro)}
           </Row>
-          <Row label="Architecture">{state.metadata.architecture}</Row>
-          <Row label="Format">
-            {state.metadata.model_format} · {state.health.providers.join(', ')}
-          </Row>
-          <Row label="F1 test (mode servi)">
-            {formatPercent(state.metadata.served_metrics.test_f1_macro)}
-          </Row>
-          <Row label="Accuracy test (mode servi)">
-            {formatPercent(state.metadata.served_metrics.test_accuracy)}
-          </Row>
-          <Row label="Images de test">{formatInt(state.metadata.served_metrics.test_images)}</Row>
-          <Row label="Intégrité (MD5)">
-            {state.health.md5_verified ? 'vérifiée' : 'non vérifiée'}
-          </Row>
-          <Row label="GPU côté serveur">
-            {state.health.gpu_available ? 'oui' : 'non (inférence CPU)'}
+          <Row label="Accuracy" hint={scoreHint}>
+            {formatPercent(scores.test_accuracy)}
           </Row>
         </dl>
       )}

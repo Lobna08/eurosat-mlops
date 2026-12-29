@@ -27,3 +27,21 @@ export const formatMs = (ms) => `${MS.format(ms)}${NBSP}ms`
 export const formatKo = (bytes) => `${MS.format(bytes / 1024)}${NBSP}Ko`
 
 export const formatInt = (n) => INT.format(n)
+
+// Familles d'architectures du projet, reconnues au debut du libelle de l'API.
+const FAMILIES = [
+  [/^ViT/, 'Vision Transformer'],
+  [/^Swin/, 'Swin Transformer'],
+  [/^ResNet/, 'CNN'],
+]
+
+// « ViT-B/16 (ImageNet ...), dégel partiel » -> « Vision Transformer (ViT-B/16) ».
+// Famille inconnue : nom court renvoye par l'API, tel quel.
+export function formatArchitecture(architecture) {
+  const name = architecture.split(' (')[0]
+  const family = FAMILIES.find(([pattern]) => pattern.test(name))?.[1]
+  return family ? `${family} (${name})` : name
+}
+
+// « onnx-int8 » -> « ONNX INT8 »
+export const formatModelFormat = (format) => format.replaceAll('-', ' ').toUpperCase()

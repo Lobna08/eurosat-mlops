@@ -74,7 +74,7 @@ export default function Classifier() {
   const correct = result && trueLabel ? result.predicted_class === trueLabel : null
 
   return (
-    <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <section className="space-y-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
       <h2 className="text-lg font-semibold">Image à classer</h2>
 
       {!file && <DropZone onFileSelected={selectFile} onRejected={reject} />}
@@ -121,7 +121,7 @@ export default function Classifier() {
       )}
 
       {run.status === 'done' && (
-        <div className="space-y-4 border-t border-slate-100 pt-4" aria-live="polite">
+        <div className="space-y-6 border-t border-slate-100 pt-6" aria-live="polite">
           <div>
             <p className="text-sm text-slate-500">Classe prédite</p>
             <p className="text-3xl font-bold text-sky-700">{labelFr(result.predicted_class)}</p>

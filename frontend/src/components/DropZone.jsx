@@ -43,7 +43,7 @@ export default function DropZone({ onFileSelected, onRejected }) {
       >
         Choisir une image
       </button>
-      <p className="text-xs text-slate-400">JPEG, PNG… — 10 Mo maximum</p>
+      <p className="text-xs text-slate-500">Image satellite Sentinel-2 (RGB) · JPEG, PNG · 10 Mo maximum</p>
       <input
         ref={inputRef}
         type="file"
