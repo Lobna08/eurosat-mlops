@@ -193,7 +193,34 @@ poetry run python src/models/promote.py --confirm  # transition -> Production
 
 ## Résultats
 
-Les résultats des 4 configurations seront reportés ici après le `dvc repro` complet.
+Protocole commun décrit plus haut (split stratifié, seed 42, un seul entraînement par configuration). Scores des modèles
+PyTorch, avant export ONNX. La sélection se fait sur la F1 macro de **validation** ; le test (4 050 images) reste isolé.
+
+| Configuration | F1 macro val | F1 macro test | Accuracy test | Best epoch | Paramètres entraînables |
+|---|---|---|---|---|---|
+| ResNet50 linear probe | 0,9633 | 0,9681 | 0,9691 | 10 | 20 490 |
+| ResNet50 partial | 0,9772 | 0,9727 | 0,9736 | 7 | 14 985 226 |
+| ViT-B/16 linear probe | 0,9675 | 0,9659 | 0,9674 | 9 | 7 690 |
+| **ViT-B/16 partial** | 0,9780 | 0,9776 | 0,9783 | 8 | 21 272 842 |
+
+En gras : la configuration sélectionnée. Sources : `metrics/comparison.json` ; les paramètres entraînables, absents de
+`metrics/`, viennent du paramètre `params_trainable` des runs MLflow.
+
+**Tests de McNemar** (exacts, bilatéraux, sur les mêmes 4 050 images du test ; correction de Bonferroni pour 6 paires,
+seuil de 5 %) :
+
+| A | B | A seul correct | B seul correct | p | p corrigée | Significatif |
+|---|---|---|---|---|---|---|
+| ResNet50 linear probe | ResNet50 partial | 51 | 69 | 0,1203 | 0,7220 | non |
+| ResNet50 linear probe | ViT-B/16 linear probe | 87 | 80 | 0,6426 | 1,0000 | non |
+| ResNet50 linear probe | ViT-B/16 partial | 51 | 88 | 0,0021 | 0,0129 | oui |
+| ResNet50 partial | ViT-B/16 linear probe | 92 | 67 | 0,0567 | 0,3399 | non |
+| ResNet50 partial | ViT-B/16 partial | 50 | 69 | 0,0985 | 0,5911 | non |
+| ViT-B/16 linear probe | ViT-B/16 partial | 20 | 64 | 1,6 × 10⁻⁶ | 9,5 × 10⁻⁶ | oui |
+
+**ViT-B/16 partial vs ResNet50 partial : la différence n'est pas significative** (p = 0,0985 ; 0,5911 après
+correction). Le ViT partial a les meilleurs scores, mais ces données ne permettent pas de conclure qu'il est supérieur au
+ResNet50 partial. Il est en revanche significativement meilleur que les deux linear probes.
 
 Résultats historiques de l'ancien protocole (ResNet50 linear probe sans augmentation, ancien CPU 2 cœurs) :
 `metrics/legacy_resnet50_linear_probe_cpu/`. Ils ne sont pas comparables au protocole actuel.
