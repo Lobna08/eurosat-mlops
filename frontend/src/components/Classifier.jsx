@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { labelFr } from '../classLabels.js'
 import { formatKo, formatPercent } from '../format.js'
 import { predict } from '../services/api.js'
+import AttentionMap from './AttentionMap.jsx'
 import DropZone from './DropZone.jsx'
 import ExampleGallery from './ExampleGallery.jsx'
 import LatencyBadge from './LatencyBadge.jsx'
@@ -147,6 +148,7 @@ export default function Classifier() {
             serverMs={result.server_latency_ms}
             inferenceMs={result.inference_ms}
           />
+          <AttentionMap file={file} originalUrl={previewUrl} />
         </div>
       )}
     </section>
