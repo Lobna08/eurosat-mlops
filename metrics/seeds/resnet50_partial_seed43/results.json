@@ -1,0 +1,23 @@
+{
+  "arch": "resnet50",
+  "strategy": "partial",
+  "seed": 43,
+  "split_seed": 42,
+  "smoke": false,
+  "run_id": "f6b1ac596fa6485dafe32caf4a182863",
+  "git_commit": "0233797658d341a56a89ecacc605cab639747804",
+  "best_epoch": 4,
+  "stopped_epoch": 7,
+  "best_val_f1_macro": 0.974884342901167,
+  "best_val_acc": 0.9760552949888917,
+  "epoch1_s_raw": 162.1918133329964,
+  "mean_epoch_s_excl_epoch1": 159.98928913899726,
+  "train_img_per_s_steady_mean": 138.9683221551514,
+  "total_fit_s": 1122.12754816698,
+  "peak_memory_gb": 2.307063808,
+  "val_f1_macro": 0.974884342901167,
+  "val_accuracy": 0.9760552949888917,
+  "test_f1_macro": 0.9734144677886762,
+  "test_accuracy": 0.974320987654321,
+  "val_f1_reload_gap": 0.0
+}

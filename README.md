@@ -225,6 +225,21 @@ ResNet50 partial. Il est en revanche significativement meilleur que les deux lin
 Résultats historiques de l'ancien protocole (ResNet50 linear probe sans augmentation, ancien CPU 2 cœurs) :
 `metrics/legacy_resnet50_linear_probe_cpu/`. Ils ne sont pas comparables au protocole actuel.
 
+### Effet de la seed
+
+ResNet50 partial et ViT-B/16 partial ont été réentraînés avec la seed 43 (`src/models/train_seed.py`, hors pipeline DVC).
+Le split reste fixe : seuls changent l'initialisation de la tête, l'ordre des batchs et l'augmentation.
+
+| Configuration | F1 macro val (seed 42 / 43) | F1 macro test (seed 42 / 43) |
+|---|---|---|
+| ResNet50 partial | 0,9772 / 0,9749 | 0,9727 / 0,9734 |
+| ViT-B/16 partial | 0,9780 / 0,9773 | 0,9776 / 0,9763 |
+
+Le classement est le même avec les deux seeds, mais **l'écart ViT / ResNet50 reste non significatif** (McNemar, sans
+correction : p = 0,0985 avec la seed 42, p = 0,3787 avec la seed 43). **Deux seeds n'estiment pas une variance** : ce contrôle donne
+un ordre de grandeur, pas un intervalle de confiance. Détail : `metrics/seeds/comparison.md` ; poids :
+`experiments/seeds/` (DVC). Le modèle servi ne change pas.
+
 ## API
 
 L'API sert le modèle **en Production** dans le Model Registry : `EuroSAT-Classifier` v4 (`vit_b_16_partial`, ViT-B/16 dégel partiel), au format **ONNX INT8** et via ONNX Runtime CPU (sans PyTorch). Elle est décrite par `backend/serving.json` (versionné dans Git), que génère `src/models/serving_manifest.py` à partir de MLflow et des sorties DVC. Ce fichier est à regénérer et à commiter après chaque promotion.
