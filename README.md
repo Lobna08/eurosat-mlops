@@ -240,6 +240,53 @@ correction : p = 0,0985 avec la seed 42, p = 0,3787 avec la seed 43). **Deux see
 un ordre de grandeur, pas un intervalle de confiance. Détail : `metrics/seeds/comparison.md` ; poids :
 `experiments/seeds/` (DVC). Le modèle servi ne change pas.
 
+### Recherche d'hyperparamètres
+
+Recherche hors pipeline DVC (`src/models/tune.py`), sur ResNet50 partial et ViT-B/16 partial, avec le même budget pour les
+deux (15 epochs au plus, patience 3). Tout se fait sur la **validation** : le test n'a pas été lu.
+
+**Grille.** Phase A : `lr_backbone` à 3e-6 et 3e-5, la référence étant le run existant à 1e-5. Phase B : meilleur
+`lr_backbone` de la phase A, avec un warm-up linéaire d'1 epoch puis un cosine decay jusqu'à l'epoch 15.
+
+**Règle, fixée avant les calculs.** Avec la seed 42, on garde la référence si le gain de F1 macro val est inférieur à
+0,23 point (écart maximal observé entre les seeds 42 et 43). Le réglage retenu est ensuite relancé avec la seed 43 et comparé à la
+référence de la même seed : le gain est confirmé s'il est positif sur les deux seeds et si sa moyenne dépasse 0,23 point.
+
+Tous les essais (en gras : les réglages retenus) :
+
+| Modèle | Essai | Seed | F1 macro val | Écart avec la référence (points) | Best epoch / arrêt |
+|---|---|---|---|---|---|
+| ResNet50 | référence (1e-5) | 42 | 0,9772 | – | 7 / 10 |
+| ResNet50 | 3e-6 | 42 | 0,9751 | −0,21 | 11 / 14 |
+| **ResNet50** | **3e-5** | 42 | **0,9826** | **+0,54** | 12 / 15 |
+| ResNet50 | 3e-5 + warm-up/cosine | 42 | 0,9824 | +0,51 | 7 / 10 |
+| ViT-B/16 | référence (1e-5) | 42 | 0,9780 | – | 8 / 11 |
+| ViT-B/16 | 3e-6 | 42 | 0,9747 | −0,34 | 6 / 9 |
+| ViT-B/16 | 3e-5 | 42 | 0,9771 | −0,09 | 4 / 7 |
+| **ViT-B/16** | **1e-5 + warm-up/cosine** | 42 | **0,9811** | **+0,30** | 12 / 15 |
+| ResNet50 | référence (1e-5) | 43 | 0,9749 | – | 4 / 7 |
+| **ResNet50** | **3e-5** | 43 | **0,9815** | **+0,66** | 6 / 9 |
+| ViT-B/16 | référence (1e-5) | 43 | 0,9773 | – | 9 / 12 |
+| **ViT-B/16** | **1e-5 + warm-up/cosine** | 43 | **0,9794** | **+0,21** | 10 / 13 |
+
+Confirmation (gains en points de F1 macro val) :
+
+| Modèle | Réglage retenu | Gain seed 42 | Gain seed 43 | Gain moyen | Décision |
+|---|---|---|---|---|---|
+| ResNet50 | 3e-5, sans scheduler | +0,54 | +0,66 | +0,60 | confirmé |
+| ViT-B/16 | 1e-5 + warm-up/cosine | +0,30 | +0,21 | +0,26 | confirmé, de justesse |
+
+**Limites :**
+- **deux seeds** n'estiment pas une variance ;
+- **même validation** pour choisir les réglages et mesurer leur gain : les gains sont probablement optimistes, surtout ceux
+  de la seed 42, qui a servi au choix. Pour le ViT, le gain de la seed 43 seule (0,21 point) est sous le seuil ;
+- **ResNet50 est au bord de la grille** : 3e-5 est la plus grande valeur testée, l'optimum peut être au-delà ;
+- avec ces réglages, ResNet50 a une F1 val un peu plus haute que le ViT sur les deux seeds (0,15 et 0,21 point), un écart
+  inférieur à 0,23 point : on ne peut pas en conclure qu'il est meilleur ;
+- les scores de test ci-dessus et le modèle servi (v4) correspondent toujours aux réglages de référence.
+
+Détail : `metrics/tuning/comparison.md` ; poids des réglages retenus (seeds 42 et 43) : `experiments/tuning/` (DVC).
+
 ## API
 
 L'API sert le modèle **en Production** dans le Model Registry : `EuroSAT-Classifier` v4 (`vit_b_16_partial`, ViT-B/16 dégel partiel), au format **ONNX INT8** et via ONNX Runtime CPU (sans PyTorch). Elle est décrite par `backend/serving.json` (versionné dans Git), que génère `src/models/serving_manifest.py` à partir de MLflow et des sorties DVC. Ce fichier est à regénérer et à commiter après chaque promotion.
@@ -343,6 +390,9 @@ src/data/download.py           téléchargement unique du dataset brut
 src/data/make_gallery.py       galerie du frontend : 1 image du test par classe (seed 42)
 src/models/architecture.py     ResNet50 / ViT-B/16, gel et dégel partiel, groupes de LR
 src/models/train.py            entraînement + early stopping + tracking MLflow
+src/models/train_seed.py       effet de la seed d'entraînement (hors DVC)
+src/models/tune.py             recherche d'hyperparamètres sur la validation (hors DVC)
+experiments/tuning/confirm_seed43.py  confirmation des réglages retenus avec la seed 43
 src/models/evaluate.py         métriques sur le test isolé + version du Registry (Staging)
 src/models/export_onnx.py      ONNX FP32 / INT8, équivalence, latence CPU, règle INT8
 src/models/benchmark_training.py  re-mesure des temps/epoch (hors DVC, sans réentraîner)

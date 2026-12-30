@@ -1,0 +1,16 @@
+{
+  "arch": "resnet50",
+  "strategy": "partial",
+  "step": "lr_3e-6",
+  "seed": 42,
+  "lr_backbone": 3e-06,
+  "scheduler": "none",
+  "val_f1_macro": 0.9750939135384847,
+  "val_accuracy": 0.9765490002468526,
+  "best_epoch": 11,
+  "stopped_epoch": 14,
+  "total_fit_s": 2406.6780178329864,
+  "run_id": "23f3054e4614492e89425cbc68ebfe6f",
+  "git_commit": "ae4280a1e527efa4994b4d496d6134da40d64daa",
+  "smoke": false
+}

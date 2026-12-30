@@ -1,0 +1,16 @@
+{
+  "arch": "vit_b_16",
+  "strategy": "partial",
+  "step": "warmup_cosine",
+  "seed": 43,
+  "lr_backbone": 1e-05,
+  "scheduler": "warmup_cosine",
+  "val_f1_macro": 0.9794450140105753,
+  "val_accuracy": 0.9807454949395211,
+  "best_epoch": 10,
+  "stopped_epoch": 13,
+  "total_fit_s": 7052.377786750003,
+  "run_id": "9f057c7aad384db3b0825b409f039e8d",
+  "git_commit": "ae4280a1e527efa4994b4d496d6134da40d64daa",
+  "smoke": false
+}
