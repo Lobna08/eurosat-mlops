@@ -1,0 +1,93 @@
+{
+  "reference": {
+    "split": "train",
+    "n_images": 18899
+  },
+  "n_bins": 10,
+  "thresholds": {
+    "watch": 0.1,
+    "drift": 0.25
+  },
+  "lot_seed": 42,
+  "lots": {
+    "validation_normal": {
+      "simulated": false,
+      "n_images": 500,
+      "status": "stable",
+      "psi_max": 0.040524,
+      "psi_max_feature": "moyenne_b",
+      "features": {
+        "luminosite": {
+          "psi": 0.035407,
+          "status": "stable",
+          "mean_reference": 95.126,
+          "mean_lot": 97.34
+        },
+        "contraste": {
+          "psi": 0.017831,
+          "status": "stable",
+          "mean_reference": 18.055,
+          "mean_lot": 18.713
+        },
+        "moyenne_r": {
+          "psi": 0.0296,
+          "status": "stable",
+          "mean_reference": 87.931,
+          "mean_lot": 91.012
+        },
+        "moyenne_v": {
+          "psi": 0.017178,
+          "status": "stable",
+          "mean_reference": 97.041,
+          "mean_lot": 99.038
+        },
+        "moyenne_b": {
+          "psi": 0.040524,
+          "status": "stable",
+          "mean_reference": 104.111,
+          "mean_lot": 105.146
+        }
+      }
+    },
+    "validation_assombri_simule": {
+      "simulated": true,
+      "darken_factor": 0.6,
+      "n_images": 500,
+      "status": "drift",
+      "psi_max": 4.653153,
+      "psi_max_feature": "moyenne_b",
+      "features": {
+        "luminosite": {
+          "psi": 2.447854,
+          "status": "drift",
+          "mean_reference": 95.126,
+          "mean_lot": 57.407
+        },
+        "contraste": {
+          "psi": 1.043221,
+          "status": "drift",
+          "mean_reference": 18.055,
+          "mean_lot": 10.678
+        },
+        "moyenne_r": {
+          "psi": 1.437154,
+          "status": "drift",
+          "mean_reference": 87.931,
+          "mean_lot": 53.024
+        },
+        "moyenne_v": {
+          "psi": 3.009184,
+          "status": "drift",
+          "mean_reference": 97.041,
+          "mean_lot": 58.626
+        },
+        "moyenne_b": {
+          "psi": 4.653153,
+          "status": "drift",
+          "mean_reference": 104.111,
+          "mean_lot": 62.638
+        }
+      }
+    }
+  }
+}
