@@ -21,6 +21,7 @@ MLflow 2.22.5, DVC 3.67.1 (toutes figées dans `poetry.lock`).
 - [Stratégie de déploiement](#stratégie-de-déploiement)
 - [Frontend](#frontend)
 - [Suivi avec MLflow](#suivi-avec-mlflow)
+- [Orchestration et drift](#orchestration-et-drift)
 - [Qualité du code](#qualité-du-code)
 - [Structure du dépôt](#structure-du-dépôt)
 
@@ -29,7 +30,9 @@ MLflow 2.22.5, DVC 3.67.1 (toutes figées dans `poetry.lock`).
 - **Python 3.11 + Poetry** (`.venv` dans le projet, `poetry.lock`) : convention des TPs, qui acceptent Python 3.10 à 3.13.
 - **Entraînement sur GPU (backend MPS), inférence CPU** : détection du device dans l'ordre mps → cuda → cpu ; PyTorch vient de PyPI pour l'entraînement, des wheels `pytorch-cpu` sur Linux (CI, Docker). L'API sert un modèle ONNX via ONNX Runtime CPU.
 - **CNN vs Transformer** : ResNet50 et ViT-B/16 pré-entraînés ImageNet, comparés dans les mêmes conditions (linear probe et dégel partiel du dernier quart).
+- **Modèle servi** : le ViT-B/16, parce que le projet porte sur l'axe 4 (Vision Transformers) et pour sa carte d'attention. Les écarts de F1 avec le ResNet50 ne sont pas significatifs. L'application affiche la classe, les probabilités, les temps de réponse et la carte.
 - **Anti-fuite** : split stratifié 70/15/15 (seed 42) avant toute transformation, normalisation ImageNet, sélection sur la validation, test lu uniquement par `evaluate`, arrêt du pipeline si une image est présente dans deux partitions.
+- **Limite du découpage** : les images EuroSAT sont des tuiles découpées dans des scènes plus grandes. Avec un découpage aléatoire, des tuiles voisines peuvent se retrouver à la fois dans l'entraînement et dans le test, ce qui peut rendre le score optimiste. Cet effet n'a pas été mesuré.
 
 ## Installation pour le développement
 
@@ -244,6 +247,11 @@ McNemar exact bilatéral, correction de Bonferroni pour 6 tests, seuil de 5 % :
   sur les deux seeds.
 - **ViT réglé / référence :** gain non significatif sur les deux seeds.
 
+**Comparaison avec l'article d'EuroSAT** ([Helber et al.](https://arxiv.org/abs/1709.00029)) : il annonce 98,57 % d'accuracy avec
+un ResNet-50 en RGB. Le ResNet50 réglé obtient ici 98,07 % (seed 42) et 97,88 % (seed 43). Les protocoles diffèrent : l'article
+sépare les données en 80/20 et réentraîne tout le réseau, alors que ce projet utilise 70 % des images pour l'entraînement et
+réentraîne seulement le dernier quart. Ce n'est donc qu'un repère.
+
 Script : `experiments/tuning/final_test.py` ; scores, prédictions par image et tests : `metrics/tuning/test/`.
 
 ## Analyse d'erreurs
@@ -285,6 +293,10 @@ prédictions par modèle. Une confusion compte dans les deux sens.
 | Residential / River | 0 | 1 |
 | Industrial / River | 0 | 1 |
 | Total | 164 | 166 |
+
+Les quatre premières paires regroupent 169 des 330 erreurs, soit environ la moitié, pour les deux modèles réunis. Le ResNet50
+confond plus souvent les zones industrielles et résidentielles (14 erreurs contre 5). Le ViT rate plus d'images « Route /
+autoroute », et le ResNet50 plus de rivières. Ces écarts portent sur peu d'images.
 
 Erreurs par classe réelle (seed 42 / seed 43) :
 
@@ -333,6 +345,12 @@ Il n'y a aucun autre filtre et un seul tirage. Prédictions et confiances du tes
 | `River_2216` | River | Pasture (54,9 %) | River (89,5 %) |
 | `Pasture_1385` | Pasture | AnnualCrop (65,0 %) | Pasture (92,4 %) |
 
+Lecture de ces exemples :
+- fait : sur `River_867`, les deux modèles prennent une rivière pour des cultures annuelles, et leurs cartes sont plus fortes sur
+  les champs que sur l'eau ;
+- fait : quand un seul modèle se trompe, sa confiance va ici de 55 à 86 %, contre 82 à 98 % quand les deux se trompent ;
+- hypothèse : le décor pèse parfois plus que l'objet lui-même, mais six images et des cartes ne suffisent pas à le prouver.
+
 La Grad-CAM du ResNet50 (`layer4`) est calculée pour la classe prédite. L'Attention Rollout du ViT ne dépend pas de la classe.
 Les couleurs sont relatives à chaque carte : deux cartes ne se comparent pas en intensité. Le script vérifie que les poids
 redonnent les classes du test final. Script : `experiments/error_analysis/plot_xai_examples.py`.
@@ -361,6 +379,18 @@ Quantification **dynamique** INT8 (ONNX Runtime, pas de quantification statique)
 
 Chaque variante passe la même règle ; le format retenu (`retained_format` dans `export.json`) est la variante
 acceptée la plus rapide, ou FP32 si aucune ne l'est.
+
+Mesures du stage `export` sur les modèles de référence (seed 42, F1 macro test en batch 8, latence CPU ARM en batch 1). La taille et
+la latence des modèles réglés n'ont pas été mesurées.
+
+| Modèle | F1 macro test | Taille | Latence | Format |
+|---|---|---|---|---|
+| ResNet50 partial, FP32 | 0,9727 | 94,3 Mo | 13,0 ms | retenu |
+| ResNet50 partial, INT8 | 0,8335 | 23,8 Mo | 16,8 ms | refusé |
+| ResNet50 partial, INT8 MatMul seulement | 0,9728 | 94,2 Mo | 13,6 ms | refusé |
+| ViT-B/16 partial, FP32 | 0,9776 | 343,9 Mo | 41,5 ms | – |
+| ViT-B/16 partial, INT8 | 0,9766 | 87,3 Mo | 31,7 ms | retenu |
+
 
 Les seuils de la règle INT8 (perte de F1 macro < 1 point, gain de latence ≥ 10 %) sont des choix d'ingénierie. Leurs
 valeurs ont été fixées avant l'entraînement des 4 configurations ; celle de 10 %, alors notée « à valider »,
@@ -513,6 +543,72 @@ poetry run mlflow server --backend-store-uri sqlite:///mlflow.db --default-artif
 Interface : http://127.0.0.1:5000 (expérience `EuroSAT-Classification`, modèle `EuroSAT-Classifier`).
 Ouvrir `127.0.0.1` et non `localhost` : un autre service peut déjà écouter sur le port 5000.
 
+## Orchestration et drift
+
+### Flow Prefect
+
+`src/pipeline.py` contient un flow Prefect 3 de cinq tâches, plus une sixième (`dvc repro`) qui ne tourne que si on l'autorise :
+
+1. vérification des données : `data/raw` doit correspondre à `data/raw.dvc` (3 nouvelles tentatives, espacées de 10 s, car DVC
+   peut être verrouillé un instant par une autre commande) ;
+2. `dvc status` : si une étape a changé, le flow s'arrête avec un message ;
+3. lecture du F1 macro de validation du format servi (ONNX INT8) dans `backend/serving.json` : 0,9778 ;
+4. quality gate : `ValueError` si ce F1 est inférieur à 0,95 ;
+5. contrôle du drift : une alerte dans les logs, sans arrêter le flow.
+
+```bash
+poetry run python src/pipeline.py
+
+# avec le tableau de bord (http://127.0.0.1:4200) : le serveur dans un premier terminal
+poetry run prefect server start
+# puis le flow dans un second
+PREFECT_API_URL=http://127.0.0.1:4200/api poetry run python src/pipeline.py
+```
+
+L'option `--allow-training` autorise `dvc repro` quand une étape a changé. Cette commande peut réentraîner des modèles, les
+évaluer sur le test et remplacer les fichiers de `models/`. Le flow ne met jamais un modèle en Production : c'est une décision
+manuelle (`src/models/promote.py`). Il n'est pas planifié : on le lance à la main.
+
+Prefect est dans un groupe Poetry séparé (`orchestration`), absent de l'image Docker de l'API. L'envoi de statistiques d'usage à
+son éditeur est désactivé dans `pyproject.toml`.
+
+### Détection de drift
+
+`src/monitoring/drift.py` calcule cinq valeurs par image (pixels de 0 à 255) : la luminosité et le contraste (moyenne et
+écart-type du niveau de gris), et la moyenne de chaque canal R, V et B. La référence est le train (18 899 images). Le test
+n'est pas utilisé et aucun modèle n'est chargé.
+
+Le PSI (Population Stability Index) compare la répartition d'un lot à celle du train, sur 10 classes délimitées par les déciles
+du train : `PSI = somme de (p_lot − p_train) × ln(p_lot / p_train)`. Les classes extrêmes sont ouvertes, et une classe vide
+compte pour une proportion de 0,0001 afin d'éviter un logarithme infini.
+
+| PSI | Statut |
+|---|---|
+| < 0,1 | stable |
+| 0,1 à 0,25 | à surveiller |
+| > 0,25 | drift |
+
+Le statut d'un lot est celui de sa variable la plus touchée. Les deux lots sont disjoints : 500 images de validation chacun,
+tirées au hasard (seed 42). Le second est **simulé** : ses pixels sont multipliés par 0,6. Ce n'est pas un drift observé. Seuils,
+lots et facteur ont été commités avant le premier calcul.
+
+| Variable | Moyenne train | Lot normal | PSI | Lot assombri (simulé) | PSI |
+|---|---|---|---|---|---|
+| Luminosité | 95,1 | 97,3 | 0,035 | 57,4 | 2,448 |
+| Contraste | 18,1 | 18,7 | 0,018 | 10,7 | 1,043 |
+| Moyenne R | 87,9 | 91,0 | 0,030 | 53,0 | 1,437 |
+| Moyenne V | 97,0 | 99,0 | 0,017 | 58,6 | 3,009 |
+| Moyenne B | 104,1 | 105,1 | 0,041 | 62,6 | 4,653 |
+| **Statut** | | | **stable** | | **drift** |
+
+Le rapport est dans `metrics/monitoring/drift_report.json`. Chaque exécution ajoute deux runs dans l'expérience MLflow
+`EuroSAT-Monitoring`, un par lot, avec le tag `simulated`.
+
+Limites :
+- les images envoyées à l'API ne sont ni enregistrées ni surveillées ;
+- l'assombrissement choisi est fort : ce résultat montre que l'alerte se déclenche, pas qu'un changement léger serait détecté ;
+- le PSI mesure un changement des images, pas une baisse du F1, qui demanderait des images étiquetées.
+
 ## Qualité du code
 
 ```zsh
@@ -521,6 +617,9 @@ poetry run isort --check-only src tests
 poetry run flake8 src tests
 poetry run pytest -v
 ```
+
+GitHub Actions lance le lint (Python et frontend), les tests et la construction des images Docker à chaque pull request. La CI n'a
+pas accès au modèle : les tests qui en ont besoin y sont ignorés et tournent en local.
 
 ## Structure du dépôt
 
@@ -545,6 +644,8 @@ src/models/measure_serving.py  F1 / accuracy du modèle servi en batch 1 (mode A
 src/models/measure_container.py   même mesure via l'API dans Docker (POST /predict, 4 050 images)
 src/models/bench_onnx_latency.py  latence FP32 vs INT8 dans l'image eurosat-api (hors DVC)
 src/models/serving_manifest.py génère backend/serving.json (modèle servi, MD5, métriques)
+src/pipeline.py                flow Prefect : données, étapes DVC, quality gate, drift
+src/monitoring/drift.py        PSI de cinq statistiques d'image par rapport au train
 src/utils/gradcam.py           Grad-CAM (ResNet50) et sa forme fermée CAM (analyse seulement, non servis par l'API)
 src/utils/attention_rollout.py Attention Rollout (ViT-B/16), référence du portage NumPy de l'API
 backend/app/attention.py       Attention Rollout en NumPy et superposition PNG (/predict/visualize)
