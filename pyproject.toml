@@ -53,6 +53,11 @@ numpy = "^2.1"
 pillow = "^11.0"
 python-multipart = "^0.0.34"
 
+# Orchestration (src/pipeline.py) : hors de l'image Docker, qui n'installe que le
+# groupe api (backend/requirements.txt).
+[tool.poetry.group.orchestration.dependencies]
+prefect = "^3.0"
+
 # PyPI declare explicitement : requis par Poetry 2.x pour "source = PyPI".
 [[tool.poetry.source]]
 name = "PyPI"
@@ -66,6 +71,10 @@ priority = "explicit"
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
+
+# Pas de statistiques d'usage envoyees a l'editeur de Prefect (actives par defaut).
+[tool.prefect.server]
+analytics_enabled = false
 
 [tool.black]
 line-length = 88
