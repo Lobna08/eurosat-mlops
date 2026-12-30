@@ -315,6 +315,28 @@ Le tirage donne `Pasture_1481`, `PermanentCrop_982`, `AnnualCrop_1613`, `River_1
 `PermanentCrop_149`. Les 4 images écartées à l'étape 1 sont aussi ratées par les quatre modèles, mais avec des classes prédites
 différentes. Script : `experiments/error_analysis/plot_errors.py`.
 
+### Exemples avec Grad-CAM et Attention Rollout
+
+Deuxième figure du README : modèles réglés, seed 42. Règle de choix, écrite et commitée avant la première exécution du script :
+
+1. trois groupes d'images du test : ratées par les deux modèles (33), par le ViT-B/16 seul (50), par le ResNet50 seul (45) ;
+2. dans chaque groupe, tri par chemin puis tirage de deux images au hasard (`random_state=42`).
+
+Il n'y a aucun autre filtre et un seul tirage. Prédictions et confiances du test final :
+
+| Image | Vraie classe | ResNet50 | ViT-B/16 |
+|---|---|---|---|
+| `River_867` | River | AnnualCrop (81,6 %) | AnnualCrop (97,6 %) |
+| `Pasture_1750` | Pasture | HerbaceousVegetation (93,8 %) | HerbaceousVegetation (86,1 %) |
+| `HerbaceousVegetation_2359` | HerbaceousVegetation | HerbaceousVegetation (99,6 %) | Pasture (85,7 %) |
+| `PermanentCrop_536` | PermanentCrop | PermanentCrop (99,0 %) | HerbaceousVegetation (71,3 %) |
+| `River_2216` | River | Pasture (54,9 %) | River (89,5 %) |
+| `Pasture_1385` | Pasture | AnnualCrop (65,0 %) | Pasture (92,4 %) |
+
+La Grad-CAM du ResNet50 (`layer4`) est calculée pour la classe prédite. L'Attention Rollout du ViT ne dépend pas de la classe.
+Les couleurs sont relatives à chaque carte : deux cartes ne se comparent pas en intensité. Le script vérifie que les poids
+redonnent les classes du test final. Script : `experiments/error_analysis/plot_xai_examples.py`.
+
 ## Export ONNX et quantification
 
 Le stage `export` échoue si le modèle ONNX FP32 n'est pas équivalent au modèle PyTorch (CPU), vérifié sur **tout le
@@ -512,6 +534,8 @@ src/models/train_seed.py       effet de la seed d'entraînement (hors DVC)
 src/models/tune.py             recherche d'hyperparamètres sur la validation (hors DVC)
 experiments/tuning/confirm_seed43.py  confirmation des réglages retenus avec la seed 43
 experiments/tuning/final_test.py  test final des réglages retenus et McNemar
+experiments/error_analysis/plot_errors.py  figure des erreurs du README
+experiments/error_analysis/plot_xai_examples.py  six exemples avec Grad-CAM et Attention Rollout
 src/models/evaluate.py         métriques sur le test isolé + version du Registry (Staging)
 src/models/export_onnx.py      ONNX FP32 / INT8, équivalence, latence CPU, règle INT8
 src/models/benchmark_training.py  re-mesure des temps/epoch (hors DVC, sans réentraîner)

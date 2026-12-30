@@ -100,6 +100,13 @@ Le ResNet50 confond plus souvent les zones industrielles et résidentielles (14 
 et le ResNet50 plus de rivières. Ces écarts portent sur peu d'images. 28 images sont ratées par les quatre modèles
 (2 architectures × 2 seeds), dont 24 avec la même mauvaise classe : changer d'architecture ne suffit pas à les corriger.
 
+![Six images du test avec les prédictions, la Grad-CAM du ResNet50 et l'Attention Rollout du ViT-B/16](docs/images/exemples_xai.png)
+
+Fait : sur la première de ces six images (seed 42, tirées au hasard avec une règle écrite avant de les voir), les deux modèles
+prennent une rivière pour des cultures annuelles, et leurs cartes sont plus fortes sur les champs que sur l'eau. Fait : quand
+un seul modèle se trompe, sa confiance va ici de 55 à 86 %, contre 82 à 98 % quand les deux se trompent. Hypothèse : le décor
+pèse parfois plus que l'objet lui-même, mais six images et des cartes ne suffisent pas à le prouver.
+
 ## MLOps
 
 - DVC versionne les données, les modèles et le pipeline (`dvc repro` : préparation, entraînement, évaluation, export ONNX,

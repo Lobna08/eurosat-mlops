@@ -131,7 +131,7 @@ def main():
         print(f"[xai] {Path(path).name}")
     for ax in axes.flat:
         ax.axis("off")
-    rows = ("Image", "ResNet50\nGrad-CAM", "ViT-B/16\nAttention Rollout")
+    rows = ("Image", "ResNet50\nGrad-CAM", "ViT-B/16\nAttention\nRollout")
     for ax, name in zip(axes[:, 0], rows):
         y = (ax.get_position().y0 + ax.get_position().y1) / 2
         fig.text(0.0, y, name, fontsize=10, fontweight="bold", va="center")
