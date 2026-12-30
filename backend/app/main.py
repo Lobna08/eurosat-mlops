@@ -78,12 +78,13 @@ verifie au demarrage.
 
 * **/health** : sonde de sante (modele charge, MD5 verifie, version, GPU)
 * **/model/metadata** : version du Registry, run MLflow, MD5, classes,
-  F1 du format servi (stage export en batch 8, et mode servi en batch 1), latence
+  F1 du format servi (stage export en batch 8, et mode servi en batch 1), F1 de
+  validation (PyTorch et INT8), latence
 * **/predict** : image -> classe + probabilites des 10 classes + latences (ms)
 * **/predict/visualize** : image -> PNG avec la carte d'attention superposee
   (Attention Rollout). Ce n'est pas une preuve du raisonnement du modele.
 """,
-    version="0.4.0",
+    version="0.5.0",
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",
@@ -158,7 +159,7 @@ async def health(request: Request):
 )
 async def model_metadata(request: Request):
     """Version du Registry, run MLflow, MD5, classes, F1 et latence du format
-    servi (mesures du stage DVC export)."""
+    servi sur le test, et F1 de validation avec le format mesure."""
     service = get_service(request)
     m = service.manifest
     return ModelMetadataResponse(
@@ -177,6 +178,7 @@ async def model_metadata(request: Request):
         test_metrics=m["test_metrics"],
         served_metrics=m["served_metrics"],
         served_metrics_logged_at=m["served_metrics_logged_at"],
+        validation_metrics=m["validation_metrics"],
         latency_ms_cpu_b1=m["latency_ms_cpu_b1"],
         metrics_source=m["metrics_source"],
         metrics_logged_at=m["metrics_logged_at"],

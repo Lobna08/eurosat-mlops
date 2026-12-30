@@ -9,6 +9,8 @@ n'est saisie a la main, tout est relu a la source :
   - metrics/<config>/export.json : F1 (batch 8) et latence du format servi ;
   - metriques du run test_*_<fmt>_b1 : F1 en batch 1, mode de l'API
     (src/models/measure_serving.py, a lancer avant ce script) ;
+  - metriques du run sur la validation : best_val_* (PyTorch, entrainement) et
+    <fmt>_*_val_b1 (format servi, src/models/check_int8_val.py) ;
   - models/<config>/onnx/model_metadata.json : classes et pretraitement.
 
 L'API ne lit que ce fichier (versionne dans Git) et le .onnx (DVC). Le MD5 de
@@ -127,6 +129,31 @@ def build_manifest(client, registered_model, eval_batch_size):
         "served_metrics_logged_at": metric_timestamp(
             client, version.run_id, f"test_f1_macro_{fmt}_b1"
         ),
+        # Validation : meme modele, deux formats. PyTorch est la mesure qui a servi
+        # a choisir l'epoch et la configuration ; le format servi est un controle
+        # fait apres coup.
+        "validation_metrics": [
+            {
+                "measured_format": "pytorch",
+                "val_f1_macro": round(run_metrics["best_val_f1_macro"], 6),
+                "val_accuracy": round(run_metrics["best_val_acc"], 6),
+                "val_images": int(run.data.params["val_images"]),
+                "eval_batch_size": int(run.data.params["batch_size"]),
+                "logged_at": metric_timestamp(
+                    client, version.run_id, "best_val_f1_macro"
+                ),
+            },
+            {
+                "measured_format": f"onnx-{fmt}",
+                "val_f1_macro": run_metrics[f"{fmt}_f1_macro_val_b1"],
+                "val_accuracy": run_metrics[f"{fmt}_accuracy_val_b1"],
+                "val_images": int(run.data.params["val_images"]),
+                "eval_batch_size": 1,
+                "logged_at": metric_timestamp(
+                    client, version.run_id, f"{fmt}_f1_macro_val_b1"
+                ),
+            },
+        ],
         "latency_ms_cpu_b1": export[f"{fmt}_latency_ms_b1"],
         "metrics_source": (
             f"stage DVC export ({METRICS_DIR / config / 'export.json'}), "

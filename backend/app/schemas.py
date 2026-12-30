@@ -61,6 +61,21 @@ class EvalMetrics(BaseModel):
     )
 
 
+class ValidationMetrics(BaseModel):
+    """Metriques du modele servi sur la validation, pour un format mesure."""
+
+    measured_format: str = Field(
+        ...,
+        description="Format mesure : 'pytorch' (entrainement, a servi au choix du "
+        "modele) ou le format servi (onnx-int8, controle fait apres coup)",
+    )
+    val_f1_macro: float = Field(..., ge=0.0, le=1.0, description="F1 macro")
+    val_accuracy: float = Field(..., ge=0.0, le=1.0, description="Accuracy")
+    val_images: int = Field(..., gt=0, description="Nombre d'images de validation")
+    eval_batch_size: int = Field(..., gt=0, description="Taille de batch de la mesure")
+    logged_at: str = Field(..., description="Date de log dans MLflow (UTC, ISO 8601)")
+
+
 class ModelMetadataResponse(BaseModel):
     """Caracteristiques du modele servi (gouvernance)."""
 
@@ -93,6 +108,24 @@ class ModelMetadataResponse(BaseModel):
                     "test_images": 4050,
                     "eval_batch_size": 1,
                 },
+                "validation_metrics": [
+                    {
+                        "measured_format": "pytorch",
+                        "val_f1_macro": 0.978047,
+                        "val_accuracy": 0.979511,
+                        "val_images": 4051,
+                        "eval_batch_size": 32,
+                        "logged_at": "2026-12-01T12:27:54+00:00",
+                    },
+                    {
+                        "measured_format": "onnx-int8",
+                        "val_f1_macro": 0.977805,
+                        "val_accuracy": 0.979264,
+                        "val_images": 4051,
+                        "eval_batch_size": 1,
+                        "logged_at": "2026-12-28T23:05:38+00:00",
+                    },
+                ],
                 "served_metrics_logged_at": "2026-12-17T21:55:10.033000+00:00",
                 "latency_ms_cpu_b1": 31.695812,
                 "metrics_source": "stage DVC export "
@@ -131,6 +164,12 @@ class ModelMetadataResponse(BaseModel):
     )
     served_metrics_logged_at: str = Field(
         ..., description="Date de log des metriques batch 1 dans MLflow (UTC)"
+    )
+    validation_metrics: List[ValidationMetrics] = Field(
+        ...,
+        min_length=1,
+        description="Validation (images distinctes du test) : une entree par format "
+        "mesure",
     )
     latency_ms_cpu_b1: float = Field(
         ..., gt=0.0, description="Latence ONNX Runtime CPU, batch 1 (ms)"

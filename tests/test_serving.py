@@ -59,6 +59,19 @@ def test_manifest_matches_export_and_registry():
     assert served["test_images"] == SERVING["test_metrics"]["test_images"]
 
 
+def test_manifest_validation_matches_training_history():
+    """La mesure PyTorch est celle du meilleur epoch du run servi."""
+    history = pd.read_csv(METRICS / "train_history.csv")
+    best = history.loc[history["val_f1_macro"].idxmax()]
+    metrics = {m["measured_format"]: m for m in SERVING["validation_metrics"]}
+    pytorch = metrics["pytorch"]
+    assert pytorch["val_f1_macro"] == pytest.approx(best["val_f1_macro"], abs=1e-6)
+    assert pytorch["val_accuracy"] == pytest.approx(best["val_acc"], abs=1e-6)
+    # Controle post hoc du format servi : regle INT8 respectee aussi sur val.
+    served = metrics[SERVING["model_format"]]
+    assert pytorch["val_f1_macro"] - served["val_f1_macro"] < 0.01
+
+
 @pytest.fixture(scope="module")
 def served_test_set():
     """Tenseurs du test produits par le pretraitement de l'API (load_image +

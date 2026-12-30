@@ -157,9 +157,24 @@ def test_model_metadata_endpoint(client):
     assert data["classes"] == SERVING["classes"]
     assert data["test_metrics"] == SERVING["test_metrics"]
     assert data["served_metrics"] == SERVING["served_metrics"]
+    assert data["validation_metrics"] == SERVING["validation_metrics"]
     assert data["test_metrics"]["eval_batch_size"] == 8
     assert data["served_metrics"]["eval_batch_size"] == 1
     assert data["latency_ms_cpu_b1"] == SERVING["latency_ms_cpu_b1"]
+
+
+def test_metadata_validation_metrics_name_the_measured_format(client):
+    """Validation et test restent separes ; chaque mesure dit son format."""
+    data = client.get("/model/metadata").json()
+    metrics = {m["measured_format"]: m for m in data["validation_metrics"]}
+    assert set(metrics) == {"pytorch", data["model_format"]}
+    assert metrics["pytorch"]["val_f1_macro"] == pytest.approx(0.978047)
+    assert metrics["pytorch"]["val_accuracy"] == pytest.approx(0.979511)
+    assert metrics["onnx-int8"]["val_f1_macro"] == pytest.approx(0.977805)
+    assert metrics["onnx-int8"]["val_accuracy"] == pytest.approx(0.979264)
+    assert {m["val_images"] for m in metrics.values()} == {4051}
+    assert not any(k.startswith("test_") for m in metrics.values() for k in m)
+    assert not any(k.startswith("val_") for k in data["test_metrics"])
 
 
 @pytest.mark.parametrize("fmt", ["JPEG", "PNG"])
