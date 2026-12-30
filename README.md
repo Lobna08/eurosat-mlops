@@ -94,10 +94,10 @@ en 80/20 et réentraîne tout le réseau, alors que j'utilise 70 % des images et
 
 La figure porte sur les modèles réglés. Les deux se trompent surtout aux mêmes endroits : quatre paires de classes regroupent
 la moitié des erreurs. Ce sont les cultures annuelles et permanentes, la végétation herbacée et les cultures permanentes,
-l'autoroute et la rivière, la végétation herbacée et le pâturage.
+les classes « Route / autoroute » et « Rivière », la végétation herbacée et le pâturage.
 
-Le ResNet50 confond plus souvent les zones industrielles et résidentielles (14 erreurs contre 5). Le ViT rate plus d'autoroutes,
-et le ResNet50 plus de rivières. Ces écarts portent sur peu d'images. 28 images sont ratées par les quatre modèles
+Le ResNet50 confond plus souvent les zones industrielles et résidentielles (14 erreurs contre 5). Le ViT rate plus d'images
+« Route / autoroute », et le ResNet50 plus de rivières. Ces écarts portent sur peu d'images. 28 images sont ratées par les quatre modèles
 (2 architectures × 2 seeds), dont 24 avec la même mauvaise classe : changer d'architecture ne suffit pas à les corriger.
 
 ![Six images du test avec les prédictions, la Grad-CAM du ResNet50 et l'Attention Rollout du ViT-B/16](docs/images/exemples_xai.png)
