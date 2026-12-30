@@ -35,7 +35,7 @@ LABELS = {
     "AnnualCrop": "Cultures annuelles",
     "Forest": "Forêt",
     "HerbaceousVegetation": "Végétation herbacée",
-    "Highway": "Autoroute",
+    "Highway": "Route / autoroute",
     "Industrial": "Zone industrielle",
     "Pasture": "Pâturage",
     "PermanentCrop": "Cultures permanentes",
@@ -138,7 +138,7 @@ def main():
     left, right = fig.add_subplot(charts[0]), fig.add_subplot(charts[1])
     draw_bars(
         left,
-        [f"{LABELS[a]} /\n{LABELS[b]}" for a, b in top],
+        [f"{LABELS[a]}\net {LABELS[b]}" for a, b in top],
         {m: [pairs[m][p] for p in top] for m in COLORS},
         str,
         "Confusions les plus fréquentes (nombre d'erreurs, 2 seeds)",
