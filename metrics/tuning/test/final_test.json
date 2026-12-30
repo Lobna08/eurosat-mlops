@@ -1,0 +1,137 @@
+{
+  "frozen_choice_commit": "d075c6b",
+  "git_commit": "d075c6bd46f3bd7e496a937e3f17a1339fcd9f80",
+  "note": "test deja utilise pour evaluer les modeles de reference",
+  "scores": {
+    "resnet50_lr_3e-5_seed42": {
+      "training_run_id": "5f0d31ad7bf04db0b8c587bc57ddfd17",
+      "tuned": {
+        "test_accuracy": 0.9807407407407407,
+        "test_f1_macro": 0.9802817353100354,
+        "test_f1_weighted": 0.9807598056495026,
+        "test_precision_macro": 0.9800617741914726,
+        "test_recall_macro": 0.9805777777777779,
+        "test_images": 4050,
+        "test_errors": 78
+      },
+      "reference": {
+        "test_f1_macro": 0.9727468965129995,
+        "test_accuracy": 0.9735802469135802,
+        "test_errors": 107
+      }
+    },
+    "resnet50_lr_3e-5_seed43": {
+      "training_run_id": "723bfaf0d4a64eb09986e8e0247c35e7",
+      "tuned": {
+        "test_accuracy": 0.9787654320987654,
+        "test_f1_macro": 0.9782522753033518,
+        "test_f1_weighted": 0.9787597010136815,
+        "test_precision_macro": 0.9781066622420779,
+        "test_recall_macro": 0.9785333333333333,
+        "test_images": 4050,
+        "test_errors": 86
+      },
+      "reference": {
+        "test_f1_macro": 0.9734144677886762,
+        "test_accuracy": 0.974320987654321,
+        "test_errors": 104
+      }
+    },
+    "vit_b_16_warmup_cosine_seed42": {
+      "training_run_id": "abb732e8ccb24541a36bfc46381ff34f",
+      "tuned": {
+        "test_accuracy": 0.9795061728395061,
+        "test_f1_macro": 0.9787630169876911,
+        "test_f1_weighted": 0.9795170546678045,
+        "test_precision_macro": 0.9785677812978317,
+        "test_recall_macro": 0.9789999999999999,
+        "test_images": 4050,
+        "test_errors": 83
+      },
+      "reference": {
+        "test_f1_macro": 0.9775833145013563,
+        "test_accuracy": 0.9782716049382716,
+        "test_errors": 88
+      }
+    },
+    "vit_b_16_warmup_cosine_seed43": {
+      "training_run_id": "9f057c7aad384db3b0825b409f039e8d",
+      "tuned": {
+        "test_accuracy": 0.9795061728395061,
+        "test_f1_macro": 0.978842254478279,
+        "test_f1_weighted": 0.9795298651082269,
+        "test_precision_macro": 0.978366524620429,
+        "test_recall_macro": 0.9794222222222222,
+        "test_images": 4050,
+        "test_errors": 83
+      },
+      "reference": {
+        "test_f1_macro": 0.976287689714221,
+        "test_accuracy": 0.977037037037037,
+        "test_errors": 93
+      }
+    }
+  },
+  "mcnemar": [
+    {
+      "seed": 42,
+      "a": "vit_b_16 tuned",
+      "b": "resnet50 tuned",
+      "b_a_only_correct": 45,
+      "c_b_only_correct": 50,
+      "p_value": 0.6817425059181855,
+      "p_value_bonferroni": 1.0,
+      "significant": false
+    },
+    {
+      "seed": 42,
+      "a": "vit_b_16 tuned",
+      "b": "vit_b_16 reference",
+      "b_a_only_correct": 21,
+      "c_b_only_correct": 16,
+      "p_value": 0.5113757815852296,
+      "p_value_bonferroni": 1.0,
+      "significant": false
+    },
+    {
+      "seed": 42,
+      "a": "resnet50 tuned",
+      "b": "resnet50 reference",
+      "b_a_only_correct": 47,
+      "c_b_only_correct": 18,
+      "p_value": 0.0004221303234752052,
+      "p_value_bonferroni": 0.0025327819408512316,
+      "significant": true
+    },
+    {
+      "seed": 43,
+      "a": "vit_b_16 tuned",
+      "b": "resnet50 tuned",
+      "b_a_only_correct": 51,
+      "c_b_only_correct": 48,
+      "p_value": 0.8408215252256425,
+      "p_value_bonferroni": 1.0,
+      "significant": false
+    },
+    {
+      "seed": 43,
+      "a": "vit_b_16 tuned",
+      "b": "vit_b_16 reference",
+      "b_a_only_correct": 27,
+      "c_b_only_correct": 17,
+      "p_value": 0.17417114727072658,
+      "p_value_bonferroni": 1.0,
+      "significant": false
+    },
+    {
+      "seed": 43,
+      "a": "resnet50 tuned",
+      "b": "resnet50 reference",
+      "b_a_only_correct": 51,
+      "c_b_only_correct": 33,
+      "p_value": 0.06297225703616971,
+      "p_value_bonferroni": 0.37783354221701826,
+      "significant": false
+    }
+  ]
+}

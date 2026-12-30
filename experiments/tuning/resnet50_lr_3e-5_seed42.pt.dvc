@@ -1,0 +1,5 @@
+outs:
+- md5: 28b1ac0fc9181ae05888949e91b1406c
+  size: 94409907
+  hash: md5
+  path: resnet50_lr_3e-5_seed42.pt

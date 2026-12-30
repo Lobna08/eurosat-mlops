@@ -1,0 +1,5 @@
+outs:
+- md5: 4ee2cedc03a11f6209a3861806d77e63
+  size: 343274003
+  hash: md5
+  path: vit_b_16_warmup_cosine_seed42.pt

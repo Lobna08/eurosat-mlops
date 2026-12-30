@@ -1,0 +1,62 @@
+[
+  {
+    "file": "examples/AnnualCrop_799.jpg",
+    "label": "AnnualCrop",
+    "source": "data/raw/EuroSAT_RGB/AnnualCrop/AnnualCrop_799.jpg",
+    "md5": "d2b291e21bb2a5974c3174c1a99abcf1"
+  },
+  {
+    "file": "examples/Forest_730.jpg",
+    "label": "Forest",
+    "source": "data/raw/EuroSAT_RGB/Forest/Forest_730.jpg",
+    "md5": "5660e0cac87f76c1a79f8a033285196c"
+  },
+  {
+    "file": "examples/HerbaceousVegetation_738.jpg",
+    "label": "HerbaceousVegetation",
+    "source": "data/raw/EuroSAT_RGB/HerbaceousVegetation/HerbaceousVegetation_738.jpg",
+    "md5": "50bea9095c6d8ea8a8996162aab04112"
+  },
+  {
+    "file": "examples/Highway_2044.jpg",
+    "label": "Highway",
+    "source": "data/raw/EuroSAT_RGB/Highway/Highway_2044.jpg",
+    "md5": "9e6766968e03c7de05346978910f1ae9"
+  },
+  {
+    "file": "examples/Industrial_1951.jpg",
+    "label": "Industrial",
+    "source": "data/raw/EuroSAT_RGB/Industrial/Industrial_1951.jpg",
+    "md5": "d13e6f923c9c552af96f2abde9405353"
+  },
+  {
+    "file": "examples/Pasture_458.jpg",
+    "label": "Pasture",
+    "source": "data/raw/EuroSAT_RGB/Pasture/Pasture_458.jpg",
+    "md5": "200f56d7c37ec051d02a36b1e84ad4cc"
+  },
+  {
+    "file": "examples/PermanentCrop_2023.jpg",
+    "label": "PermanentCrop",
+    "source": "data/raw/EuroSAT_RGB/PermanentCrop/PermanentCrop_2023.jpg",
+    "md5": "15587b6593455039bf15e0e4b34da6aa"
+  },
+  {
+    "file": "examples/Residential_730.jpg",
+    "label": "Residential",
+    "source": "data/raw/EuroSAT_RGB/Residential/Residential_730.jpg",
+    "md5": "e120498c61f3347085528d58c9e289d6"
+  },
+  {
+    "file": "examples/River_2007.jpg",
+    "label": "River",
+    "source": "data/raw/EuroSAT_RGB/River/River_2007.jpg",
+    "md5": "67b426da407dfd402f556b656ca59962"
+  },
+  {
+    "file": "examples/SeaLake_719.jpg",
+    "label": "SeaLake",
+    "source": "data/raw/EuroSAT_RGB/SeaLake/SeaLake_719.jpg",
+    "md5": "f7aba20ba953af14936292b780d90a6d"
+  }
+]

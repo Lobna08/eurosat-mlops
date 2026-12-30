@@ -42,6 +42,17 @@ flake8 = "^7.0"
 pre-commit = "^3.6"
 httpx = "^0.28"
 
+# Dependances runtime de l'API (inference ONNX Runtime, sans PyTorch) :
+# source de backend/requirements.txt via `poetry export --only api`.
+[tool.poetry.group.api.dependencies]
+fastapi = "^0.165"
+uvicorn = "^0.54"
+pydantic = "^2.14"
+onnxruntime = "^1.23"
+numpy = "^2.1"
+pillow = "^11.0"
+python-multipart = "^0.0.34"
+
 # PyPI declare explicitement : requis par Poetry 2.x pour "source = PyPI".
 [[tool.poetry.source]]
 name = "PyPI"

@@ -1,0 +1,15 @@
+@import 'tailwindcss';
+
+/* Barres de probabilite : croissance horizontale a l'affichage du resultat */
+@theme {
+  --animate-grow-x: grow-x 0.7s ease-out both;
+
+  @keyframes grow-x {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+}

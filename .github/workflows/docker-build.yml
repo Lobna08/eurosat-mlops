@@ -1,6 +1,8 @@
-# Build de l'image de l'API (backend/Dockerfile), sans push vers un registry.
-# Smoke test : le conteneur demarre et repond. Sans modele (sortie DVC, absente
-# en CI), /health doit renvoyer 503 : c'est le comportement attendu.
+# Build des images API (backend/Dockerfile) et frontend (frontend/Dockerfile),
+# sans push vers un registry, puis smoke tests :
+#   - API seule : sans modele (sortie DVC, absente en CI), /health -> 503 ;
+#   - frontend seul : fichiers statiques, vrais 404, Content-Type des images ;
+#   - stack docker-compose : nginx relaie /api vers l'API (503 sans modele).
 name: Docker Build
 
 on:
@@ -35,8 +37,8 @@ jobs:
           push: false
           load: true
           tags: eurosat-api:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
 
       - name: Smoke Test (no model -> /health 503)
         run: |
@@ -55,3 +57,81 @@ jobs:
       - name: Image Size
         if: always()
         run: docker image ls eurosat-api:ci
+
+  frontend-build:
+    name: Build & Smoke Test Frontend Image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Frontend Image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile
+          push: false
+          load: true
+          tags: eurosat-frontend:ci
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Smoke Test (static files, 404, Content-Type)
+        run: |
+          # Sans service api : nginx doit quand meme demarrer (resolution a la requete)
+          docker run -d --name web -p 8080:80 eurosat-frontend:ci
+          for i in $(seq 1 30); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)" = "200" ] && break
+            sleep 1
+          done
+          docker logs web
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)" = "200"
+          ct=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' http://localhost:8080/examples/Forest_730.jpg)
+          echo "GET /examples/Forest_730.jpg -> $ct"
+          test "$ct" = "200 image/jpeg"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/examples/absent.jpg)" = "404"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/assets/absent.js)" = "404"
+
+      - name: Image Size
+        if: always()
+        run: docker image ls eurosat-frontend:ci
+
+  compose-smoke:
+    name: Smoke Test docker-compose (no model)
+    runs-on: ubuntu-latest
+    needs: [docker-build, frontend-build]
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Start Stack (empty model dir)
+        env:
+          MODEL_HOST_DIR: ${{ runner.temp }}/empty_models
+        run: |
+          mkdir -p "$MODEL_HOST_DIR"
+          docker compose up -d --build
+
+      - name: Check / and /api/health through nginx
+        run: |
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/health || true)
+            [ "$code" = "503" ] && break
+            sleep 1
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)" = "200"
+          body=$(curl -s http://localhost:8080/api/health)
+          echo "GET /api/health -> HTTP $code $body"
+          test "$code" = "503"
+          # JSON de l'API (et non une page d'erreur nginx) : prefixe /api bien retire
+          echo "$body" | python3 -c "import json,sys; assert json.load(sys.stdin)['detail'] == \"Le modèle n'est pas chargé.\""
+
+      - name: Logs
+        if: always()
+        run: docker compose logs
+
+      - name: Stop Stack
+        if: always()
+        run: docker compose down -v

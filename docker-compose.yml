@@ -1,0 +1,43 @@
+# Orchestration locale : API d'inference (CPU, ONNX Runtime) + frontend nginx.
+#   poetry run dvc pull models/vit_b_16_partial/onnx   # le modele (DVC)
+#   docker compose up --build                          # http://localhost:8080
+# Le modele n'est pas dans l'image : il est monte en lecture seule depuis
+# ./models (ou MODEL_HOST_DIR). Sans modele, l'API repond 503.
+
+services:
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: eurosat-api
+    ports:
+      - "8000:8000"
+    environment:
+      - MODEL_DIR=/models
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ${MODEL_HOST_DIR:-./models}:/models:ro
+    # Ecart TP4 (unless-stopped) : si le MD5 du modele est faux, l'API refuse
+    # de demarrer ; on-failure:3 evite de la relancer en boucle.
+    restart: on-failure:3
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: eurosat-frontend
+    ports:
+      - "8080:80"
+    # service_started et non service_healthy : sans modele l'API est
+    # "unhealthy" (503) ; le frontend doit quand meme demarrer pour afficher
+    # le message 503 a l'utilisateur.
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped

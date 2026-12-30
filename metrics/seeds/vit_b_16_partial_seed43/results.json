@@ -1,0 +1,23 @@
+{
+  "arch": "vit_b_16",
+  "strategy": "partial",
+  "seed": 43,
+  "split_seed": 42,
+  "smoke": false,
+  "run_id": "2b76826a904d48b99f6758cc6675bf31",
+  "git_commit": "0233797658d341a56a89ecacc605cab639747804",
+  "best_epoch": 9,
+  "stopped_epoch": 12,
+  "best_val_f1_macro": 0.9772992629923458,
+  "best_val_acc": 0.9782769686497161,
+  "epoch1_s_raw": 564.3776081659962,
+  "mean_epoch_s_excl_epoch1": 595.0908535076378,
+  "train_img_per_s_steady_mean": 36.45292497482252,
+  "total_fit_s": 7110.376996750012,
+  "peak_memory_gb": 3.66362624,
+  "val_f1_macro": 0.9772992629923458,
+  "val_accuracy": 0.9782769686497161,
+  "test_f1_macro": 0.976287689714221,
+  "test_accuracy": 0.977037037037037,
+  "val_f1_reload_gap": 0.0
+}

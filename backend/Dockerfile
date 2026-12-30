@@ -4,6 +4,7 @@
 # le stage `runtime` ne recopie que ce venv et le code (pas de pip ni de cache).
 # Le modele n'est PAS dans l'image (sortie DVC, hors Git) : monter le dossier
 # models/ sur /models au lancement, ex. docker run -v "$PWD/models:/models:ro".
+# serving.json (versionne dans Git) dit quel .onnx servir et son MD5 attendu.
 # =============================================================================
 
 FROM python:3.11-slim AS builder
@@ -23,7 +24,7 @@ LABEL description="API d'inference EuroSAT (ONNX Runtime, CPU)"
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH" \
-    MODEL_PATH=/models/resnet50.onnx
+    MODEL_DIR=/models
 
 # curl pour le HEALTHCHECK (convention TP4)
 RUN apt-get update && apt-get install -y --no-install-recommends curl \
@@ -34,6 +35,7 @@ RUN useradd -m -u 1000 appuser
 WORKDIR /home/appuser/service
 
 COPY --from=builder /opt/venv /opt/venv
+COPY --chown=appuser:appuser serving.json ./serving.json
 COPY --chown=appuser:appuser app/ ./app/
 
 USER appuser
