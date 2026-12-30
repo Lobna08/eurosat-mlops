@@ -243,7 +243,8 @@ un ordre de grandeur, pas un intervalle de confiance. Détail : `metrics/seeds/c
 ### Recherche d'hyperparamètres
 
 Recherche hors pipeline DVC (`src/models/tune.py`), sur ResNet50 partial et ViT-B/16 partial, avec le même budget pour les
-deux (15 epochs au plus, patience 3). Tout se fait sur la **validation** : le test n'a pas été lu.
+deux (15 epochs au plus, patience 3). Tous les choix se font sur la **validation** ; le test n'est lu qu'à la fin, une fois les
+réglages figés.
 
 **Grille.** Phase A : `lr_backbone` à 3e-6 et 3e-5, la référence étant le run existant à 1e-5. Phase B : meilleur
 `lr_backbone` de la phase A, avec un warm-up linéaire d'1 epoch puis un cosine decay jusqu'à l'epoch 15.
@@ -283,7 +284,38 @@ Confirmation (gains en points de F1 macro val) :
 - **ResNet50 est au bord de la grille** : 3e-5 est la plus grande valeur testée, l'optimum peut être au-delà ;
 - avec ces réglages, ResNet50 a une F1 val un peu plus haute que le ViT sur les deux seeds (0,15 et 0,21 point), un écart
   inférieur à 0,23 point : on ne peut pas en conclure qu'il est meilleur ;
-- les scores de test ci-dessus et le modèle servi (v4) correspondent toujours aux réglages de référence.
+- **le modèle servi reste la v4**, entraînée avec les réglages de référence.
+
+#### Test final des réglages retenus
+
+Le choix des réglages était figé (commit `d075c6b`) avant cette mesure. Chaque fichier de poids a été évalué une seule fois
+(4 050 images). **Ce test n'est pas vierge** : il avait déjà servi à évaluer les modèles de référence.
+
+| Modèle | Seed | F1 macro test, référence → réglé | Écart (points) | Accuracy test, référence → réglé | Erreurs, référence → réglé |
+|---|---|---|---|---|---|
+| ResNet50 (3e-5) | 42 | 0,9727 → 0,9803 | +0,75 | 0,9736 → 0,9807 | 107 → 78 |
+| ResNet50 (3e-5) | 43 | 0,9734 → 0,9783 | +0,48 | 0,9743 → 0,9788 | 104 → 86 |
+| ViT-B/16 (1e-5 + warm-up/cosine) | 42 | 0,9776 → 0,9788 | +0,12 | 0,9783 → 0,9795 | 88 → 83 |
+| ViT-B/16 (1e-5 + warm-up/cosine) | 43 | 0,9763 → 0,9788 | +0,26 | 0,9770 → 0,9795 | 93 → 83 |
+
+McNemar exact bilatéral, correction de Bonferroni pour 6 tests, seuil de 5 % :
+
+| Seed | A | B | A seul correct | B seul correct | p | p corrigée | Significatif |
+|---|---|---|---|---|---|---|---|
+| 42 | ViT réglé | ResNet50 réglé | 45 | 50 | 0,6817 | 1,0000 | non |
+| 42 | ViT réglé | ViT référence | 21 | 16 | 0,5114 | 1,0000 | non |
+| 42 | ResNet50 réglé | ResNet50 référence | 47 | 18 | 0,0004 | 0,0025 | **oui** |
+| 43 | ViT réglé | ResNet50 réglé | 51 | 48 | 0,8408 | 1,0000 | non |
+| 43 | ViT réglé | ViT référence | 27 | 17 | 0,1742 | 1,0000 | non |
+| 43 | ResNet50 réglé | ResNet50 référence | 51 | 33 | 0,0630 | 0,3778 | non |
+
+- **ViT réglé / ResNet50 réglé : aucune différence significative**, et l'ordre change avec la seed (ResNet50 fait moins
+  d'erreurs avec la seed 42, le ViT avec la seed 43).
+- **ResNet50 réglé / référence :** gain significatif avec la seed 42, pas avec la seed 43 après correction. Le sens est le même
+  sur les deux seeds.
+- **ViT réglé / référence :** gain non significatif sur les deux seeds.
+
+Script : `experiments/tuning/final_test.py` ; scores, prédictions par image et tests : `metrics/tuning/test/`.
 
 Détail : `metrics/tuning/comparison.md` ; poids des réglages retenus (seeds 42 et 43) : `experiments/tuning/` (DVC).
 
@@ -302,7 +334,7 @@ cd backend
 Swagger : http://127.0.0.1:8000/docs
 
 - `GET /health` : état du service, modèle chargé, MD5 vérifié, version du Registry, GPU disponible (503 si le modèle n'est pas chargé).
-- `GET /model/metadata` : version du Registry, stage, `run_id`, artefact servi et son MD5, classes, F1 macro et accuracy du format servi sur le test (stage export en batch 8, et mode servi en batch 1), latence CPU (batch 1), avec la source et la date des mesures.
+- `GET /model/metadata` : version du Registry, stage, `run_id`, artefact servi et son MD5, classes, F1 macro et accuracy du format servi sur le test (stage export en batch 8, et mode servi en batch 1), F1 macro et accuracy de **validation** avec le format mesuré (`validation_metrics` : PyTorch 0,978047 / 0,979511, mesure qui a servi au choix du modèle ; INT8 en batch 1 0,977805 / 0,979264, contrôle fait après coup), latence CPU (batch 1), avec la source et la date des mesures.
 - `POST /predict` : image → classe prédite, probabilités des 10 classes, latences serveur en ms (400 si le fichier est vide ou n'est pas une image, 413 au-delà de 10 Mo).
 - `POST /predict/visualize` : image → PNG de l'image avec la carte d'attention 14 × 14 superposée (Attention Rollout du ViT). Mêmes erreurs que `/predict`.
 
@@ -344,9 +376,23 @@ La règle INT8 (perte de F1 < 1 pt et gain médian ≥ 10 %) est aussi respecté
 
 Scripts : `src/models/measure_container.py` (mesure via l'API) et `src/models/bench_onnx_latency.py` (benchmark exécuté dans l'image `eurosat-api`, avec `--only fp32|int8` pour un modèle par processus). Les métriques sont loggées dans le run MLflow `b1229c57…` sans écraser les métriques existantes : suffixe `_docker` pour la mesure via l'API, `_docker_bench` pour la médiane des 3 séries en processus séparés. Les tags `docker_*` décrivent la plateforme, et tous les JSON sont dans l'artefact `docker_measures/`.
 
+## Stratégie de déploiement
+
+**Aujourd'hui : remplacement avec redémarrage.** Le modèle est monté en volume et chargé une seule fois, au démarrage de l'API. Changer de modèle consiste à promouvoir une version dans le Registry, regénérer `backend/serving.json`, reconstruire l'image de l'API, puis relancer le conteneur (`docker compose up --build`). Il n'y a qu'une instance de l'API : elle est indisponible pendant le redémarrage, et revenir en arrière demande de refaire la même opération avec l'ancienne version.
+
+**Choix pour la production : Blue/Green. Non implémenté dans ce projet.** Deux instances de l'API tourneraient côte à côte : Blue (version en service) et Green (nouvelle version). Green ne recevrait aucun trafic avant d'avoir passé les contrôles : `/health` avec MD5 vérifié, `/model/metadata` conforme à la version attendue, prédictions sur un lot d'images de référence. nginx basculerait alors tout le trafic de Blue vers Green. Blue resterait démarrée pour un retour arrière immédiat.
+
+| Stratégie | Principe | Pourquoi ce choix ici |
+|---|---|---|
+| **Blue/Green** (retenue) | bascule de tout le trafic après contrôle | pas de coupure, retour arrière en rebasculant, une seule version répond à la fois ; coût : deux instances en mémoire pendant la bascule |
+| Canary | une petite part du trafic va d'abord à la nouvelle version | utile avec beaucoup de trafic et un monitoring par version. Ici, il n'y a ni l'un ni l'autre, et les écarts entre nos modèles (moins d'un point de F1) seraient invisibles sur peu de requêtes sans étiquettes |
+| Shadow | la nouvelle version reçoit une copie du trafic, ses réponses ne sont pas renvoyées | double le calcul CPU à chaque requête et mesure seulement les désaccords entre modèles, pas leurs erreurs : les images reçues n'ont pas d'étiquette. La comparaison sur le test isolé répond déjà mieux à cette question |
+
+Limite de Blue/Green : si un défaut échappe aux contrôles, tous les utilisateurs le subissent jusqu'au retour arrière. Avec plus de trafic et un monitoring, un Canary avant la bascule complète deviendrait pertinent.
+
 ## Frontend (React + Vite)
 
-Interface en français (Tailwind CSS). Deux modes d'entrée : **glisser-déposer** (ou bouton « Choisir une image », utilisable au clavier) et **galerie d'exemples**. Après la prédiction, l'image originale et la carte d'attention renvoyée par l'API sont affichées côte à côte. La webcam est volontairement écartée : elle n'a pas de sens pour de l'imagerie satellite Sentinel-2. Le frontend appelle toujours l'API via l'URL relative `/api` : en dev, le proxy Vite la relaie vers `127.0.0.1:8000`. La validation des fichiers reste du ressort de l'API (400, 413, 503).
+Interface en français (Tailwind CSS). Deux modes d'entrée : **glisser-déposer** (ou bouton « Choisir une image », utilisable au clavier) et **galerie d'exemples**. Après la prédiction, l'image originale et la carte d'attention renvoyée par l'API sont affichées côte à côte. La webcam est volontairement écartée, **avec l'accord de l'enseignant** (donné à l'oral) : elle n'a pas de sens pour de l'imagerie satellite Sentinel-2. Le frontend appelle toujours l'API via l'URL relative `/api` : en dev, le proxy Vite la relaie vers `127.0.0.1:8000`. La validation des fichiers reste du ressort de l'API (400, 413, 503).
 
 ```zsh
 # API démarrée au préalable (section API)
@@ -393,6 +439,7 @@ src/models/train.py            entraînement + early stopping + tracking MLflow
 src/models/train_seed.py       effet de la seed d'entraînement (hors DVC)
 src/models/tune.py             recherche d'hyperparamètres sur la validation (hors DVC)
 experiments/tuning/confirm_seed43.py  confirmation des réglages retenus avec la seed 43
+experiments/tuning/final_test.py  test final des réglages retenus et McNemar
 src/models/evaluate.py         métriques sur le test isolé + version du Registry (Staging)
 src/models/export_onnx.py      ONNX FP32 / INT8, équivalence, latence CPU, règle INT8
 src/models/benchmark_training.py  re-mesure des temps/epoch (hors DVC, sans réentraîner)
@@ -402,7 +449,7 @@ src/models/measure_serving.py  F1 / accuracy du modèle servi en batch 1 (mode A
 src/models/measure_container.py   même mesure via l'API dans Docker (POST /predict, 4 050 images)
 src/models/bench_onnx_latency.py  latence FP32 vs INT8 dans l'image eurosat-api (hors DVC)
 src/models/serving_manifest.py génère backend/serving.json (modèle servi, MD5, métriques)
-src/utils/gradcam.py           Grad-CAM (ResNet50) et sa forme fermée CAM servie par l'API
+src/utils/gradcam.py           Grad-CAM (ResNet50) et sa forme fermée CAM (analyse seulement, non servis par l'API)
 src/utils/attention_rollout.py Attention Rollout (ViT-B/16), référence du portage NumPy de l'API
 backend/app/attention.py       Attention Rollout en NumPy et superposition PNG (/predict/visualize)
 params.yaml / dvc.yaml         hyperparamètres et DAG DVC
